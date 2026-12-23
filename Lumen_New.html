@@ -64,7 +64,7 @@ h1{font-size:34px;margin:0;letter-spacing:-1px;line-height:1.05;font-weight:800}
 #mini .art{width:44px;height:44px;border-radius:15px}
 #mbar{position:absolute;left:18px;bottom:0;height:2.5px;background:#fff;border-radius:2px;width:0;max-width:calc(100% - 36px);opacity:.9}
 .ib{padding:8px;display:grid;place-items:center}
-#tabs{border-radius:999px;padding:5px;display:grid;grid-template-columns:repeat(5,1fr);position:relative;height:56px}
+#tabs{border-radius:999px;padding:5px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));position:relative;height:56px}
 #dock>*{align-self:center;width:min(100%,372px)}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px}
 .stat{border-radius:22px;padding:16px}
@@ -107,7 +107,7 @@ h1{font-size:34px;margin:0;letter-spacing:-1px;line-height:1.05;font-weight:800}
 .quest-reset{display:flex;align-items:center;gap:6px;margin-top:7px;color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums}.quest-reset .i{width:13px;height:13px;color:#0a84ff}.quest-reset b{color:#0a84ff;font-weight:750}
 
 
-#ind{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/5);border-radius:999px;z-index:2;pointer-events:none;background:rgba(255,255,255,.07);box-shadow:inset 0 0 14px rgba(255,255,255,.18),inset 0 -6px 10px -4px rgba(255,255,255,.3),0 6px 16px rgba(0,0,0,.22);transition:transform .45s cubic-bezier(.3,1.35,.5,1),scale .3s cubic-bezier(.3,1.5,.5,1)}
+#ind{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/6);border-radius:999px;z-index:2;pointer-events:none;background:rgba(255,255,255,.07);box-shadow:inset 0 0 14px rgba(255,255,255,.18),inset 0 -6px 10px -4px rgba(255,255,255,.3),0 6px 16px rgba(0,0,0,.22);transition:transform .45s cubic-bezier(.3,1.35,.5,1),scale .3s cubic-bezier(.3,1.5,.5,1)}
 #ind.drag{transition:scale .3s cubic-bezier(.3,1.5,.5,1);scale:1.25 1.22;background:rgba(255,255,255,.1);box-shadow:inset 0 0 18px rgba(255,255,255,.25),inset 0 -8px 12px -4px rgba(255,255,255,.4),0 14px 28px rgba(0,0,0,.35)}
 .tab{text-shadow:0 1px 8px rgba(0,0,0,.55)}
 .tab{position:relative;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:9.5px;font-weight:600;color:#d4d4dc;transition:color .25s}
@@ -517,6 +517,7 @@ button,input,textarea,select{touch-action:manipulation;}
     <button class="tab" data-t="search"><span data-ic="search"></span>Search</button>
     <button class="tab" data-t="pls"><span data-ic="queue"></span>Playlists</button>
     <button class="tab" data-t="stats"><span data-ic="stats"></span>Stats</button>
+    <button class="tab" data-t="drive"><span data-ic="down"></span>Drive</button>
     <button class="tab" data-t="settings"><span data-ic="sliders"></span>Settings</button>
   </nav>
   <button id="levelBtn" class="glass" type="button" aria-label="Listening level"><svg class="i"><use href="#i-trophy"/></svg><span id="levelBtnText">Level <strong>1</strong></span></button>
@@ -1184,7 +1185,7 @@ list.addEventListener("click",function(e){if(suppress){suppress=false;return}
   var r=e.target.closest(".row");if(r)play(view[+r.dataset.i])});
 
 /* tabs */
-var order=["home","search","pls","stats","settings"],titles={home:"Home",search:"Search",pls:"Playlists",stats:"Stats",settings:"Settings"};
+var order=["home","search","pls","stats","drive","settings"],titles={home:"Home",search:"Search",pls:"Playlists",stats:"Stats",drive:"Drive",settings:"Settings"};
 function setTab(t){tab=t;var n=order.indexOf(t);
   document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.t===t)});
   sub=null;lensTo(n,true);$("h1").textContent=titles[t];
@@ -1193,19 +1194,7 @@ function setTab(t){tab=t;var n=order.indexOf(t);
   L.querySelectorAll(".row,.stat,.sbox,.tile,.plr,.sset,.hcard,.hsec").forEach(function(r,i){r.style.animationDelay=Math.min(i,12)*32+"ms"});
   clearTimeout(L._e);L._e=setTimeout(function(){L.classList.remove("enter")},1100);
   H.style.animation="none";void H.offsetWidth;H.style.animation="titleIn .5s cubic-bezier(.2,1,.3,1)"}
-var tb=$("tabs"),ind=$("ind"),dg=null,moved=false,dm=document.createElement("div");
-document.querySelectorAll(".tab").forEach(function(b){b.onclick=function(){if(moved)return;if(b.dataset.t==="add")return $("file").click();setTab(b.dataset.t)}});
-dm.addEventListener("pointerdown",function(e){dg={id:e.pointerId,sx:e.clientX,l:tb.getBoundingClientRect().left,w:(tb.clientWidth-10)/5,on:false,n:null};moved=false});
-dm.addEventListener("pointermove",function(e){if(!dg)return;
-  if(!dg.on){if(Math.abs(e.clientX-dg.sx)<6)return;dg.on=true;moved=true;try{tb.setPointerCapture(dg.id)}catch(x){}ind.style.transition="none";ind.classList.add("drag")}
-  var x=Math.max(0,Math.min(4*dg.w,e.clientX-dg.l-5-dg.w/2));ind.style.transform="translateX("+x+"px)";
-  var n=Math.round(x/dg.w);if(n!==dg.n){dg.n=n;document.querySelectorAll(".tab").forEach(function(b,i){b.classList.toggle("on",i===n)});if(navigator.vibrate)navigator.vibrate(6)}});
-function endDrag(){if(!dg)return;var d=dg;dg=null;if(!d.on)return;ind.style.transition="";ind.classList.remove("drag");
-  var n=d.n==null?order.indexOf(tab):d.n;
-  setTab(order[n]);
-  setTimeout(function(){moved=false},60)}
-dm.addEventListener("pointerup",endDrag);dm.addEventListener("pointercancel",endDrag);
-
+var tb=$("tabs"),ind=$("ind"),moved=false;
 /* controls */
 function songKey(s){return nz(s.title||"","")+"|"+nz(s.artist||"","")}
 async function replaceSongKeepMeta(old,s){if(old.fav)s.fav=true;if(old.lyr&&!s.lyr)s.lyr=old.lyr;if(old.inst)s.inst=true;if(old.plays)s.plays=old.plays;if(old.secs)s.secs=old.secs;if(old.art&&!s.art)s.art=old.art}
@@ -1536,7 +1525,7 @@ function renderSettings(){
   +row("ft_pins","Pins on Home","Pin songs to the top of Home.",feats.pins)
   +row("ft_radio","Song radio","Queue similar tracks from the same artist/album.",feats.radio)
   +row("ft_onrepeat","On repeat shelf","Show heavily played songs on Home.",feats.onrepeat);
- $("list").innerHTML=row("auto","Auto-hide navigation","Swap the bar for the player while music plays. Swipe up on the player to bring the bar back, down to hide it.",auto)+row("hap","Haptics","Little vibrations when you move the glass lens.",haptics)+row("anim","Smooth animations","Turn off to make everything snap instantly.",anim)+xfBlock+eqBlock+lyBlock
+ $("list").innerHTML='<button class="sset glass" data-set="hardreset" style="width:calc(100% - 16px);text-align:left;border:1px solid rgba(255,69,58,.35);margin:8px 8px 14px"><span style="color:#ff453a;font-weight:800">Hard reset Lumen</span><small style="display:block;color:var(--dim);margin-top:4px">Deletes songs and resets all Lumen settings and saved data on this device.</small></button>'+row("auto","Auto-hide navigation","Swap the bar for the player while music plays. Swipe up on the player to bring the bar back, down to hide it.",auto)+row("hap","Haptics","Little vibrations when you move the glass lens.",haptics)+row("anim","Smooth animations","Turn off to make everything snap instantly.",anim)+xfBlock+eqBlock+lyBlock
   +featBlock+folderBlock
   +'<button class="sset glass" data-set="clearinst" style="width:calc(100% - 16px);text-align:left"><div class="t" style="white-space:normal">Clear all music only</div><small style="display:block;color:var(--dim);margin-top:3px">'+(instN?instN+" track"+(instN===1?"":"s")+" marked instrumental. Removes the flag and any empty/marker .lrc files.":"No tracks are marked music only right now.")+'</small></button>'
   +'<button class="sset glass" data-set="backup" style="width:calc(100% - 16px);text-align:left"><div class="t" style="white-space:normal">Backup library data</div><small style="display:block;color:var(--dim);margin-top:3px">Download a JSON of playlists, likes, pins, stats, level and quests. Songs themselves stay on this device.</small></button>'
@@ -1605,7 +1594,20 @@ function doRestore(){
   };
   inp.click()
 }
+async function hardResetLumen(){
+ if(!confirm("Hard reset Lumen? This permanently deletes downloaded songs and all saved Lumen data on this device."))return;
+ if(!confirm("Final confirmation: erase the entire Lumen library, playlists, settings, stats, lyrics links, and progress? This cannot be undone."))return;
+ try{
+   if(db){try{db.close()}catch(e){}}
+   await new Promise(function(resolve){
+     try{var req=indexedDB.open("mymusic",3);req.onsuccess=function(){var d=req.result;try{var tx=d.transaction(Array.from(d.objectStoreNames),"readwrite");Array.from(d.objectStoreNames).forEach(function(n){tx.objectStore(n).clear()});tx.oncomplete=function(){d.close();resolve()};tx.onerror=function(){d.close();resolve()}}catch(e){try{d.close()}catch(x){}resolve()}};req.onerror=resolve}catch(e){resolve()}
+   });
+   Object.keys(localStorage).forEach(function(k){if(k.indexOf("mm-")===0)localStorage.removeItem(k)});
+   toast("Lumen reset — restarting");setTimeout(function(){location.reload()},350);
+ }catch(e){alert("Could not complete the reset. Please clear this site's storage in your browser settings.")}
+}
 function setting(b){var k=b.dataset.set;
+ if(k==="hardreset"){return hardResetLumen()}
  if(k==="backup"){return doBackup()}
  if(k==="restore"){return doRestore()}
  if(k==="reset"){if(!b._a){b._a=1;b.firstChild.textContent="Tap again to reset";return}songs.forEach(function(s){s.plays=0;s.secs=0;s.lastPlayed=0});saveSt();b._a=0;b.firstChild.textContent="Reset listening stats";toast("Stats reset");return}
@@ -1889,7 +1891,7 @@ async function fetchLyrics(s,autoSave){
 }
 /* apple-style lens physics */
 var Lz={x:0,v:0,tx:0,s:1,sv:0,ts:1,on:false,t0:0,raf:0},pd=null;
-function lw(){return (tb.clientWidth-10)/5}
+function lw(){return (tb.clientWidth-10)/order.length}
 function paintL(){var sp=Math.min(Math.abs(Lz.v)/1000,.3);ind.style.transform="translateX("+Lz.x.toFixed(2)+"px) scale("+(Lz.s*(1+sp*.8)).toFixed(3)+","+(Lz.s*(1-sp*.45)).toFixed(3)+")"}
 function stepL(t){var dt=Math.min((t-Lz.t0)/1000||.016,.033);Lz.t0=t;
  var k=Lz.on?430:190,d=Lz.on?26:13;Lz.v+=(-k*(Lz.x-Lz.tx)-d*Lz.v)*dt;Lz.x+=Lz.v*dt;
@@ -1899,15 +1901,22 @@ function stepL(t){var dt=Math.min((t-Lz.t0)/1000||.016,.033);Lz.t0=t;
 function kick(){if(!Lz.raf){Lz.t0=performance.now();Lz.raf=requestAnimationFrame(stepL)}}
 function lensTo(n,pop){Lz.tx=n*lw();if(!anim){Lz.x=Lz.tx;Lz.v=0;paintL();return}if(pop){Lz.s=1.12;Lz.sv=2}kick()}
 function tIdx(){return Math.max(0,order.indexOf(tab))}
+/* Tapping a tab must navigate; pointer gestures are reserved for dragging the glass indicator. */
+tb.addEventListener("click",function(e){
+ var b=e.target.closest(".tab");
+ if(!b||!tb.contains(b))return;
+ if(moved){e.preventDefault();e.stopPropagation();return}
+ setTab(b.dataset.t);
+});
 tb.addEventListener("pointerdown",function(e){var r=tb.getBoundingClientRect(),px=e.clientX-r.left-5,w=lw(),onL=px>=Lz.x-6&&px<=Lz.x+w+6;
  pd={l:r.left,sx:e.clientX,id:e.pointerId,drag:false,n:null,off:onL?px-Lz.x:w/2};moved=false;
  if(onL){Lz.on=true;Lz.ts=1.3;ind.classList.add("lift");hap(8);kick()}});
 tb.addEventListener("pointermove",function(e){if(!pd)return;
  if(!pd.drag){if(Math.abs(e.clientX-pd.sx)<5)return;pd.drag=true;moved=true;try{tb.setPointerCapture(pd.id)}catch(x){}Lz.on=true;Lz.ts=1.3;ind.classList.add("lift");kick()}
- var w=lw();Lz.tx=Math.max(0,Math.min(7*w,e.clientX-pd.l-5-pd.off));
- var n=Math.max(0,Math.min(4,Math.round(Lz.tx/w)));if(n!==pd.n){pd.n=n;document.querySelectorAll(".tab").forEach(function(b,i){b.classList.toggle("on",i===n)});hap(6)}});
+ var w=lw();Lz.tx=Math.max(0,Math.min((order.length-1)*w,e.clientX-pd.l-5-pd.off));
+ var n=Math.max(0,Math.min(order.length-1,Math.round(Lz.tx/w)));if(n!==pd.n){pd.n=n;document.querySelectorAll(".tab").forEach(function(b,i){b.classList.toggle("on",i===n)});hap(6)}});
 function endL(){if(!pd)return;var d=pd;pd=null;Lz.on=false;Lz.ts=1;ind.classList.remove("lift");
- if(d.drag){var w=lw(),n=Math.max(0,Math.min(4,Math.round((Lz.x+Lz.v*.1)/w)));setTab(order[n]);setTimeout(function(){moved=false},60)}else lensTo(tIdx());kick()}
+ if(d.drag){var w=lw(),n=Math.max(0,Math.min(order.length-1,Math.round((Lz.x+Lz.v*.1)/w)));setTab(order[n]);setTimeout(function(){moved=false},60)}else lensTo(tIdx());kick()}
 tb.addEventListener("pointerup",endL);tb.addEventListener("pointercancel",endL);
 addEventListener("resize",function(){Lz.x=Lz.tx=tIdx()*lw();paintL()});
 paintL();
@@ -1996,22 +2005,15 @@ async function drGet(list){
   for(var i=0;i<list.length&&!dr.stop;i++){
     var f=list[i];dr.msg="Downloading "+(i+1)+" of "+list.length+": "+f.name;dr.pct=i/list.length*100;if(tab==="drive")render();
     try{
-      var response=await drApi("/"+f.id+"?alt=media");
-      var blob=await response.blob();
-      if(!blob||!blob.size)throw new Error("Google Drive returned an empty file");
+      var blob=await(await drApi("/"+f.id+"?alt=media")).blob();
       var before=songs.map(function(s){return s.id});
       await $("file").onchange.call({files:[new File([blob],f.name,{type:blob.type||f.mimeType})],value:""});
       var added=songs.filter(function(s){return before.indexOf(s.id)<0})[0];
-      if(!added)throw new Error("Audio downloaded, but Lumen could not save it. Check browser storage space/permissions.");
+      if(!added)throw new Error("not saved");
       added.drive=f.id;await put(added);delete dr.sel[f.id];done++
-    }catch(e){
-      var reason=(e&&e.message)?e.message:String(e);
-      console.warn("Lumen Drive download failed:",f.name,e);
-      if(!firstError)firstError=f.name+": "+reason;
-      failed++
-    }
+    }catch(e){console.warn(f.name,e);failed++;if(!firstError)firstError=f.name+": "+(e&&e.message?e.message:String(e))}
   }
-  dr.busy=false;dr.msg=done+" downloaded"+(failed?", "+failed+" failed":"")+(dr.stop?", stopped":"")+(firstError?" — "+firstError.slice(0,180):"");render()
+  dr.busy=false;dr.msg=done+" downloaded"+(failed?", "+failed+" failed — "+firstError:"")+(dr.stop?", stopped":"");render()
 }
 function drInfo(f){
   var s=songs.filter(function(x){return x.drive===f.id})[0];
@@ -2047,7 +2049,7 @@ async function drTags(){
 function drBtn(a,label,off){return '<button class="chip glass" data-dr="'+a+'"'+(off?' disabled style="opacity:.4"':'')+'>'+label+'</button>'}
 function drFilter(){document.querySelectorAll("[data-drn]").forEach(function(r){r.style.display=r.dataset.drn.indexOf(dr.q)>-1?"":"none"})}
 function renderDrive(){
-  $("h1").textContent="Download";$("back").style.display="none";$("sw").classList.remove("show");
+  $("h1").textContent="Drive";$("back").style.display="none";$("sw").classList.remove("show");
   var L=$("list"),F=dr.files||[],n=F.filter(function(f){return dr.sel[f.id]}).length;
   $("count").textContent=dr.files?F.length+" songs in Drive":"Get songs from Google Drive";
   if(!drKey()){L.innerHTML='<div class="empty"><b>Connect Google Drive</b>Paste a Google API key with the Drive API turned on.</div><label class="fld">API key<input id="drk" autocomplete="off"></label><button class="save" data-dr="key">Save key</button>';return}
