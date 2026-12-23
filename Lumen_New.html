@@ -124,19 +124,6 @@ h1{font-size:34px;margin:0;letter-spacing:-1px;line-height:1.05;font-weight:800}
 #full.has-canvas #bigart{box-shadow:0 12px 40px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.12)}
 #full.has-canvas::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,.15) 40%,rgba(0,0,0,.55) 100%)}
 #full.has-canvas > *:not(#fcv):not(#fbg){position:relative;z-index:2}
-#full.has-canvas #fcv{inset:12% auto auto 50%;transform:translateX(-50%);width:min(72vw,380px);height:min(38vh,380px);border-radius:22px;z-index:1;box-shadow:0 20px 55px rgba(0,0,0,.4)}
-#full.has-canvas #bigart{position:absolute;left:22px;bottom:calc(env(safe-area-inset-bottom,0px) + 118px);width:76px;height:76px;margin:0;border-radius:12px;font-size:30px;z-index:3;box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.18)}
-#full.has-canvas #viz{display:none}
-#full.has-canvas #lcol{display:contents}
-#full.has-canvas #ft,#full.has-canvas #fa{padding-left:88px}
-#full.has-canvas .trow{min-height:82px}
-.cv-folder-btn{display:none}
-@media(max-width:700px){
-  .cv-folder-btn{display:flex!important}
-  #full.has-canvas #fcv{top:13%;width:min(76vw,360px);height:min(34vh,340px);border-radius:20px}
-  #full.has-canvas #bigart{left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 116px);width:66px;height:66px;border-radius:10px}
-  #full.has-canvas #ft,#full.has-canvas #fa{padding-left:78px}
-}
 #full .top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#ddd;font-weight:600}
 #full .top .ib{width:38px;height:38px;border-radius:50%;padding:0}
 #bigart{width:min(84vw,44vh);height:auto;aspect-ratio:1;margin:auto;border-radius:18px;font-size:96px;box-shadow:0 24px 60px rgba(0,0,0,.6);transition:transform .45s cubic-bezier(.2,1.3,.4,1)}
@@ -1064,7 +1051,6 @@ function clearCanvas(s){
 function openCanvasMenu(s){
   var has=!!s.canvas;
   var h='<div class="sh"><div class="meta"><div class="t">Song canvas</div><div class="a">Short looping video behind Now Playing — like Spotify Canvas</div></div></div>';
-  h+='<button class="act cv-folder-btn" id="cvFolder">'+icon("image")+'<span style="flex:1;text-align:left"><b style="display:block">Set Song Canvas folder</b><small style="color:var(--dim)">Choose saved Canvas videos from Files</small></span></button>';
   if(has){
     h+='<button class="act" id="cvToggle">'+icon("note")+'<span>'+(s.canvasOn===false?"Enable canvas":"Disable canvas")+'</span></button>';
     h+='<button class="act" id="cvChange">'+icon("image")+'<span>Replace video</span></button>';
@@ -1077,58 +1063,10 @@ function openCanvasMenu(s){
   openSheet(h,"sheet-sm");
   var fileBtn=$("cvFile")||$("cvChange");
   if(fileBtn)fileBtn.onclick=function(){closeSheet();coverTarget=s;$("canvas").click()};
-  if($("cvFolder"))$("cvFolder").onclick=function(){closeSheet();openCanvasFolderImport(s)};
   if($("cvToggle"))$("cvToggle").onclick=function(){s.canvasOn=s.canvasOn===false;put(s);if(cur===s)applyCanvas(s);closeSheet();toast(s.canvasOn===false?"Canvas off":"Canvas on")};
   if($("cvRemove"))$("cvRemove").onclick=function(){closeSheet();clearCanvas(s)};
   if($("cvFetch"))$("cvFetch").onclick=function(){closeSheet();openCanvasFetch(s)}
 }
-async function openCanvasFolderImport(currentSong){
-  // Desktop browsers may expose a real folder picker. iOS Safari does not,
-  // so it falls back to selecting multiple Canvas videos in the Files picker.
-  if(typeof window.showDirectoryPicker==="function"){
-    try{
-      var dir=await window.showDirectoryPicker({id:"lumen-canvas-folder",mode:"read"});
-      var files=[];
-      async function walk(handle){
-        for await (var entry of handle.values()){
-          if(entry.kind==="directory") await walk(entry);
-          else if(/\.(mp4|webm|mov|m4v|jpg|jpeg|png)$/i.test(entry.name)){
-            var f=await entry.getFile(); if(f.size>0)files.push(f);
-          }
-        }
-      }
-      await walk(dir);
-      await importCanvasFiles(files,currentSong);
-      return;
-    }catch(e){if(e&&e.name==="AbortError")return;}
-  }
-  var picker=document.createElement("input");
-  picker.type="file";picker.accept="video/*,image/*,.mp4,.webm,.mov,.m4v";picker.multiple=true;
-  picker.onchange=async function(){await importCanvasFiles(Array.from(picker.files||[]),currentSong)};
-  picker.click();
-  toast("Select Canvas videos in Files. Name each file after its song to match automatically.");
-}
-async function importCanvasFiles(files,currentSong){
-  if(!files||!files.length){toast("No Canvas files selected");return}
-  function norm(v){return String(v||"").toLowerCase().replace(/\.[^.]+$/," ").replace(/[^a-z0-9]+/g,"").trim()}
-  var changed=0,unmatched=[];
-  for(var f of files){
-    var base=norm(f.name), target=null;
-    target=songs.find(function(song){return norm(song.title)===base || (song.artist&&norm(song.title+" "+song.artist)===base)});
-    if(!target&&files.length===1)target=currentSong;
-    if(!target){unmatched.push(f.name);continue}
-    var blob=await durableBlob(f,f.type||(/\.(jpg|jpeg|png)$/i.test(f.name)?"image/jpeg":"video/mp4"));
-    if(!blob||!blob.size)continue;
-    if(canvasUrls[target.id]){try{URL.revokeObjectURL(canvasUrls[target.id].u)}catch(e){}delete canvasUrls[target.id]}
-    target.canvas=blob;target.canvasMime=blob.type||f.type||"video/mp4";target.canvasOn=true;
-    await put(target);if(cur===target)applyCanvas(target);changed++;
-  }
-  render();
-  if(changed)toast("Saved Canvas for "+changed+" song"+(changed===1?"":"s"));
-  else toast("No matches. Name Canvas files exactly like their song titles.");
-  if(unmatched.length)console.info("Lumen Canvas files not matched to a song:",unmatched);
-}
-
 function openCanvasFetch(s){
   openSheet('<div class="sh"><div class="meta"><div class="t">Fetch Song Canvas</div><div class="a">Paste the Spotify track link. Start the included Lumen Canvas Helper first; it retrieves the real video and saves it to this song.</div></div></div>'
    +'<label class="fld">Spotify track link<input id="cvlink" placeholder="https://open.spotify.com/track/…" inputmode="url" autocomplete="off"></label>'
