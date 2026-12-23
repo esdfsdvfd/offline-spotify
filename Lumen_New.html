@@ -1991,20 +1991,27 @@ async function drGet(list){
   if(dr.busy)return;
   list=list.filter(function(f){return !drHas(f)});
   if(!list.length)return toast("Nothing new to download");
-  dr.busy=true;dr.stop=false;var done=0,failed=0;
+  dr.busy=true;dr.stop=false;var done=0,failed=0,firstError="";
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
   for(var i=0;i<list.length&&!dr.stop;i++){
     var f=list[i];dr.msg="Downloading "+(i+1)+" of "+list.length+": "+f.name;dr.pct=i/list.length*100;if(tab==="drive")render();
     try{
-      var blob=await(await drApi("/"+f.id+"?alt=media")).blob();
+      var response=await drApi("/"+f.id+"?alt=media");
+      var blob=await response.blob();
+      if(!blob||!blob.size)throw new Error("Google Drive returned an empty file");
       var before=songs.map(function(s){return s.id});
       await $("file").onchange.call({files:[new File([blob],f.name,{type:blob.type||f.mimeType})],value:""});
       var added=songs.filter(function(s){return before.indexOf(s.id)<0})[0];
-      if(!added)throw new Error("not saved");
+      if(!added)throw new Error("Audio downloaded, but Lumen could not save it. Check browser storage space/permissions.");
       added.drive=f.id;await put(added);delete dr.sel[f.id];done++
-    }catch(e){console.warn(f.name,e);failed++}
+    }catch(e){
+      var reason=(e&&e.message)?e.message:String(e);
+      console.warn("Lumen Drive download failed:",f.name,e);
+      if(!firstError)firstError=f.name+": "+reason;
+      failed++
+    }
   }
-  dr.busy=false;dr.msg=done+" downloaded"+(failed?", "+failed+" failed (try those again)":"")+(dr.stop?", stopped":"");render()
+  dr.busy=false;dr.msg=done+" downloaded"+(failed?", "+failed+" failed":"")+(dr.stop?", stopped":"")+(firstError?" — "+firstError.slice(0,180):"");render()
 }
 function drInfo(f){
   var s=songs.filter(function(x){return x.drive===f.id})[0];
