@@ -2626,7 +2626,7 @@ addEventListener("keydown",function(e){
 
 
 /* ===== Collab playlists + Your Updates ===== */
-var ups=[],shared=[],cUn=[],cUid="";
+var ups=[],shared=[],cUn=[],cUid="",followers=[],following=[],counts={};
 (function(){
 var css=document.createElement("style");
 css.textContent=".up{display:flex;gap:14px;align-items:center;width:100%;padding:12px 10px;text-align:left}.up .pic{position:relative;width:54px;height:54px;flex:none}.up .cv4{width:48px;height:48px;border-radius:4px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr}.up .av{display:grid;place-items:center;border-radius:50%;font-weight:800;width:54px;height:54px}.up .cv4+.av{position:absolute;right:0;bottom:-2px;width:28px;height:28px;font-size:12px;box-shadow:0 0 0 2px #282828}.up p{margin:0;font-size:14px;font-weight:600;line-height:1.35;flex:1;min-width:0}.up small{color:var(--dim);font-weight:400}.upb{display:flex;gap:8px;padding:0 10px 8px 78px}.upb button{padding:7px 16px;border-radius:99px;font-size:12px;font-weight:800;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}.upb .yes{background:var(--accent);color:#000;box-shadow:none}";
@@ -2690,12 +2690,17 @@ function start(){
     var list=q.docs.map(function(d){var v=d.data();v.doc=d.id;return v}).sort(function(a,b){return b.at-a.at}).slice(0,30);
     Promise.all(list.map(function(u){return getPerson(u.from)})).then(function(){ups=list;refreshAlerts()})
   },fail));
+  [["to","from",function(v){followers=v}],["from","to",function(v){following=v}]].forEach(function(x){
+    cUn.push(F.onSnapshot(F.query(F.collection(FB.db,"follows"),F.where(x[0],"==",uid())),function(q){
+      x[2](q.docs.map(function(d){return d.data()[x[1]]}));refreshAlerts()
+    },fail))
+  });
   cUn.push(F.onSnapshot(F.query(F.collection(FB.db,"shared"),F.where("members","array-contains",uid())),function(q){
     if(q.metadata.fromCache&&!q.docs.length)return;
     shared=q.docs.map(function(d){var v=d.data();v.id=d.id;return v});pull()
   },fail))
 }
-function stop(){cUn.forEach(function(u){u()});cUn=[];cUid="";ups=[];shared=[]}
+function stop(){cUn.forEach(function(u){u()});cUn=[];cUid="";ups=[];shared=[];followers=[];following=[];counts={}}
 var _watch=watch,_unwatch=unwatch;
 watch=function(){_watch();start()};
 unwatch=function(){_unwatch();stop()};
@@ -2725,7 +2730,7 @@ pActions=function(){
 };
 pAct=function(a){if(a==="inv")return invite(curPl());_act(a)};
 render=function(){
-  _render();
+  _render();showCount();
   if(!sub||sub.t!=="pl"||!curPl())return;
   var L=$("list");
   if(!L.querySelector("[data-pa]"))L.insertAdjacentHTML("afterbegin",pActions());
@@ -2733,13 +2738,37 @@ render=function(){
 };
 
 /* follow */
-relButtons=function(id){return _rel(id)+'<button data-follow="'+id+'">Follow</button>'};
-$("list").addEventListener("click",function(e){
-  var b=e.target.closest("[data-follow]");if(!b)return;
+function iFollow(id){return following.indexOf(id)>-1}
+function label(id){return iFollow(id)?"Following":followers.indexOf(id)>-1?"Follow back":"Follow"}
+relButtons=function(id){return _rel(id)+'<button data-follow="'+id+'">'+label(id)+'</button>'};
+function toggleFollow(to,b){
   if(!loggedIn())return authForm("in");
-  var to=b.dataset.follow;
-  note(to,"follow",null,"follow_"+uid()+"_"+to).then(function(){b.textContent="Following"}).catch(fail)
+  var F=FB.F,ref=F.doc(FB.db,"follows",uid()+"_"+to),on=iFollow(to);
+  busy(b,function(){
+    return (on?F.deleteDoc(ref):F.setDoc(ref,{from:uid(),to:to,at:Date.now()})).then(function(){
+      delete counts[to];
+      if(!on)note(to,"follow",null,"follow_"+uid()+"_"+to).catch(fail);
+      render();if($("alerts"))drawAlerts()
+    })
+  })
+}
+$("list").addEventListener("click",function(e){
+  var b=e.target.closest("[data-follow]");if(b)toggleFollow(b.dataset.follow,b)
 });
+var _see=seePerson;
+seePerson=function(id){delete counts[id];_see(id)};
+function showCount(){
+  if(!sub||!loggedIn()||!FB)return;
+  var id=sub.t==="friend"?sub.id:sub.t==="profile"?uid():null;if(!id)return;
+  var n=id===uid()?followers.length:counts[id];
+  if(n===undefined){
+    counts[id]=null;var F=FB.F;
+    F.getDocs(F.query(F.collection(FB.db,"follows"),F.where("to","==",id))).then(function(q){counts[id]=q.size;render()}).catch(fail);
+    return
+  }
+  var at=$("list").querySelector(".pfhead .pfname");
+  if(n!==null&&at)at.insertAdjacentHTML("afterend",'<div class="pfsub" style="font-size:15px"><b style="color:#fff">'+n+'</b> follower'+(n===1?"":"s")+'</div>')
+}
 
 /* Your Updates */
 function seenAt(){return +localStorage.getItem(pk("mm-upseen"))||0}
@@ -2763,11 +2792,12 @@ drawAlerts=function(){
   ups.forEach(function(u){
     var f=people[u.from];if(!f)return;
     var n=esc(u.plName),t={invite:"invited you to collaborate on "+n,join:"joined your playlist, "+n,add:"added to your playlist, "+n,follow:"started following you"}[u.type];
-    if(t)items.push([u.at,row(f,t,u.at,u.pl?cover(u):"")+(u.type==="invite"?btns("i",u.doc):"")])
+    if(t)items.push([u.at,row(f,t,u.at,u.pl?cover(u):"")+(u.type==="invite"?btns("i",u.doc):u.type==="follow"&&!iFollow(u.from)?'<div class="upb"><button class="yes" data-fb="'+u.from+'">Follow back</button></div>':"")])
   });
   box.innerHTML=items.sort(function(a,b){return b[0]-a[0]}).map(function(x){return x[1]}).join("")||'<div class="empty" style="padding:20px">'+esc(reqError||"No updates yet")+'</div>';
   function on(sel,fn){box.querySelectorAll("["+sel+"]").forEach(function(b){b.onclick=function(){fn(b.getAttribute(sel),b)}})}
   on("data-see",function(id){closeSheet();openProfile();found=[people[id]].filter(Boolean);seePerson(id)});
+  on("data-fb",toggleFollow);
   on("data-fyes",accept);
   on("data-fno",function(id,b){unlink(id,b,"Request declined")});
   function answer(docId,b,yes){
