@@ -1098,7 +1098,7 @@ function applyCanvas(s){
 function clearCanvas(s){
   if(!s)return;
   if(canvasUrls[s.id]){try{URL.revokeObjectURL(canvasUrls[s.id].u)}catch(e){}delete canvasUrls[s.id]}
-  s.canvas=null;s.canvasMime=null;s.canvasOn=true;put(s);
+  s.canvasSkip=s.canvasDrive||s.canvasSkip;s.canvasDrive=null;s.canvas=null;s.canvasMime=null;s.canvasOn=true;put(s);
   if(cur===s)applyCanvas(s);
   toast("Canvas removed")
 }
@@ -1152,7 +1152,7 @@ function openCanvasFetch(s){
       var webm=head[0]===0x1a&&head[1]===0x45&&head[2]===0xdf&&head[3]===0xa3;
       if(!mp4&&!jpg&&!png&&!webm)throw new Error("The helper did not return a real MP4/WebM/JPG/PNG Canvas file");
       if(canvasUrls[s.id]){try{URL.revokeObjectURL(canvasUrls[s.id].u)}catch(e){}delete canvasUrls[s.id]}
-      s.canvas=blob;s.canvasMime=mp4?"video/mp4":webm?"video/webm":jpg?"image/jpeg":"image/png";s.canvasOn=true;await put(s);
+      s.canvasDrive=null;s.canvas=blob;s.canvasMime=mp4?"video/mp4":webm?"video/webm":jpg?"image/jpeg":"image/png";s.canvasOn=true;await put(s);
       if(cur===s)applyCanvas(s);
       closeSheet();toast("Canvas fetched and saved · "+s.title);
     }catch(e){
@@ -1225,7 +1225,7 @@ $("canvas").onchange=async function(){
   var blob=await durableBlob(f,f.type||"video/mp4");
   if(!blob||!blob.size){toast("Couldn’t save canvas");return}
   if(canvasUrls[s.id]){try{URL.revokeObjectURL(canvasUrls[s.id].u)}catch(e){}delete canvasUrls[s.id]}
-  s.canvas=blob;s.canvasMime=blob.type||f.type||"video/mp4";s.canvasOn=true;
+  s.canvas=blob;s.canvasMime=blob.type||f.type||"video/mp4";s.canvasOn=true;s.canvasDrive=null;
   await put(s);
   if(cur===s)applyCanvas(s);
   toast("Canvas saved · "+s.title)
@@ -1274,7 +1274,7 @@ async function addFile(f){
   var key=songKey(s),dups=songs.filter(function(x){return songKey(x)===key}),old=dups[0];
   if(old){ /* same song again: keep its id so playlists, pins and stats stay linked */
     s.id=old.id;
-    ["fav","inst","plays","secs","lastPlayed","canvas","canvasMime","canvasOn","drive","spotify"].forEach(function(k){if(old[k]!==undefined)s[k]=old[k]});
+    ["fav","inst","plays","secs","lastPlayed","canvas","canvasMime","canvasOn","canvasDrive","canvasSkip","drive","spotify"].forEach(function(k){if(old[k]!==undefined)s[k]=old[k]});
     if(old.lyr)s.lyr=old.lyr;if(old.art&&!s.art)s.art=old.art;if(old.album)s.album=old.album}
   if(!(await put(s)))throw new Error("couldn’t save to this device (storage may be full)");
   for(var i=0;i<dups.length;i++){var d=dups[i];
@@ -2520,7 +2520,58 @@ openDB().then(all).then(async function(a){songs=a.sort(function(x,y){return x.ti
    */
 var DR_FOLDER="1PQ_Cx5iTKxKp1B_ldcdI2YcRPlcjZO6E";
 var DR_KEY="AIzaSyDgpEuY9AYnzig1KoKMFngyvfwfE1-KvJA"; /* WARNING: this key is visible to anyone who opens the file. Restrict it in Google Cloud (HTTP referrers) or leave blank so each user pastes their own. */
-var dr={files:null,sel:{},q:"",busy:false,stop:false,msg:"",pct:0};
+var dr={files:null,canvas:[],sel:{},q:"",busy:false,stop:false,msg:"",pct:0};
+
+/* ---- canvas videos from the "Song canvas art" folder: title_artist_number.mp4 ---- */
+var DR_CANVAS=/^song[\s_-]*canvas([\s_-]*art)?$/i;
+function cvNorm(t){return nz(t||""," ").replace(/ /g,"")}
+function cvFileKey(name){return cvNorm(name.replace(/\.(mp4|webm|mov|m4v|gif)$/i,"").replace(/\s*\(\d+\)$/,"").replace(/[\s_-]+\d{10,}$/,""))}
+function cvStamp(name){var m=name.match(/(\d{10,})(?:\s*\(\d+\))?\.\w+$/);return m?+m[1]:0}
+function cvSongKeys(s){
+  var pairs=[[s.title,s.artist]],keys={};
+  var f=(dr.files||[]).filter(function(x){return x.id===s.drive})[0]; /* file name too, in case the tags differ */
+  if(f){var p=parse(f.name);pairs.push([p.title,p.artist])}
+  pairs.forEach(function(p){
+    var t=String(p[0]||""),a=String(p[1]||"");
+    var ts=[t,t.replace(/\s*[\(\[].*?[\)\]]/g,"").replace(/\s+(feat|ft)\.? .*$/i,"")];
+    var as=[a,a.split(/\s*(?:,|;|&|\/|\sfeat\.?\s|\sft\.?\s|\sx\s)\s*/i)[0]];
+    ts.forEach(function(x){as.forEach(function(y){var k=cvNorm(x),j=cvNorm(y);if(k&&j){keys[k+j]=1;keys[j+k]=1}})})
+  });
+  return keys
+}
+/* newest matching video wins */
+function cvFind(s){
+  var keys=cvSongKeys(s);
+  return dr.canvas.filter(function(f){return keys[cvFileKey(f.name)]}).sort(function(a,b){return cvStamp(b.name)-cvStamp(a.name)})[0]
+}
+/* never replaces a canvas you picked yourself, or brings back one you removed */
+function cvWanted(s){
+  if(s.canvas&&!s.canvasDrive)return null;
+  var f=cvFind(s);
+  return f&&f.id!==s.canvasSkip&&!(s.canvas&&s.canvasDrive===f.id)?f:null
+}
+async function drCanvasSync(){
+  var todo=songs.map(function(s){return {s:s,f:cvWanted(s)}}).filter(function(x){return x.f});
+  var done=0,failed=0;
+  for(var i=0;i<todo.length&&!dr.stop;i++){
+    var s=todo[i].s,f=todo[i].f;
+    dr.msg="Getting canvas "+(i+1)+" of "+todo.length+": "+s.title;dr.pct=i/todo.length*100;if(tab==="drive")render();
+    try{
+      var blob=await(await drApi("/"+f.id+"?alt=media")).blob();
+      if(!blob.size||(f.size&&blob.size<+f.size))throw new Error("the download was cut off");
+      if(/^text\/html/.test(blob.type))throw new Error("Google sent a web page instead of the video");
+      var type=/^(video\/|image\/gif)/.test(blob.type)?blob.type:/^(video\/|image\/gif)/.test(f.mimeType)?f.mimeType:"video/mp4";
+      if(songs.indexOf(s)<0)continue; /* removed while downloading */
+      if(canvasUrls[s.id]){try{URL.revokeObjectURL(canvasUrls[s.id].u)}catch(e){}delete canvasUrls[s.id]}
+      if(!s.canvas)s.canvasOn=true;
+      s.canvas=new Blob([blob],{type:type});s.canvasMime=type;s.canvasDrive=f.id;
+      if(!(await put(s)))throw new Error("couldn’t save (storage may be full)");
+      if(cur===s)applyCanvas(s);
+      done++
+    }catch(e){console.warn("canvas",f.name,e);failed++;if(e.blocked)break}
+  }
+  return (done?done+" canvas"+(done===1?"":"es")+" added":"")+(failed?(done?", ":"")+failed+" canvas"+(failed===1?"":"es")+" failed":"")
+}
 function drKey(){try{return DR_KEY||localStorage.getItem("mm-gkey")||""}catch(e){return DR_KEY}}
 function drHas(f){return songs.some(function(s){return s.drive===f.id&&hasAudio(s)})}
 function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
@@ -2540,22 +2591,24 @@ async function drApi(path){
   }
 }
 async function drLoad(){
-  if(dr.busy)return;dr.busy=true;dr.msg="Reading the folder…";render();
+  if(dr.busy)return;dr.busy=true;dr.stop=false;dr.msg="Reading the folder…";render();
   try{
-    var folders=[DR_FOLDER],seen={},out=[];
+    var folders=[DR_FOLDER],seen={},out=[],vids=[],inCanvas={};
     while(folders.length){
       var id=folders.shift();if(seen[id])continue;seen[id]=1;var page="";
       do{
         var j=await(await drApi("?q="+encodeURIComponent("'"+id+"' in parents and trashed=false")+"&pageSize=1000&includeItemsFromAllDrives=true&fields="+encodeURIComponent("nextPageToken,files(id,name,mimeType,size)")+(page?"&pageToken="+page:""))).json();
         (j.files||[]).forEach(function(f){
-          if(f.mimeType==="application/vnd.google-apps.folder")folders.push(f.id);
+          if(f.mimeType==="application/vnd.google-apps.folder"){folders.push(f.id);if(inCanvas[id]||DR_CANVAS.test(f.name.trim()))inCanvas[f.id]=1}
+          else if(inCanvas[id]){if(/^video\/|^image\/gif/.test(f.mimeType)||/\.(mp4|webm|mov|m4v|gif)$/i.test(f.name))vids.push(f)}
           else if(/^audio\//.test(f.mimeType)||/\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(f.name))out.push(f)
         });
         page=j.nextPageToken||""
       }while(page)
     }
-    dr.files=out.sort(function(a,b){return a.name.localeCompare(b.name)});
+    dr.files=out.sort(function(a,b){return a.name.localeCompare(b.name)});dr.canvas=vids;
     dr.msg=out.length?"":"No songs found. Check the folder is shared with “Anyone with the link”."
+    var got=await drCanvasSync();if(got)dr.msg=got+(dr.msg?" · "+dr.msg:"");
   }catch(e){dr.msg=e.name==="TypeError"?"Couldn’t reach Google. Open Lumen in your web browser (not a file preview), check your internet, and turn off content blockers.":e.message}
   dr.busy=false;render()
 }
@@ -2577,7 +2630,8 @@ async function drGet(list){
     }catch(e){console.warn(f.name,e);dr.failed.push(f);blocked=!!e.blocked;
       if(!firstError)firstError=f.name+": "+(e.name==="TypeError"?"couldn’t reach Google (network or content blocker)":e.message||String(e))}
   }
-  dr.busy=false;dr.msg=done+" downloaded"+(dr.failed.length?", "+dr.failed.length+" failed — "+firstError:"")+(dr.stop?", stopped":"");render()
+  var got=dr.stop||blocked?"":await drCanvasSync();
+  dr.busy=false;dr.msg=done+" downloaded"+(got?", "+got:"")+(dr.failed.length?", "+dr.failed.length+" failed — "+firstError:"")+(dr.stop?", stopped":"");render()
 }
 function drInfo(f){
   var s=songs.filter(function(x){return x.drive===f.id})[0];
