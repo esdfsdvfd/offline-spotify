@@ -3104,12 +3104,37 @@ render=function(){
     w.style.cssText="--w:"+c[0]+";--a:"+c[1]+";--b:"+c[2]+";--c:"+c[3]+";--d:"+c[0];
     w.innerHTML='<div class="gl g1"></div><div class="gl g2"></div><div class="nz"></div><button class="rb2 bk" style="left:14px" aria-label="Back">‹</button><div class="pill"></div><button class="rb2 mu" style="right:14px" aria-label="Sound">'+(muted?"🔇":"🔊")+'</button><div class="bd">'+S.h+'</div><button class="nx" aria-label="Next">↓</button><div class="pg"><i></i></div>';
     w.querySelector(".nz").style.background=noise;
-    clip(S.s);
+    if(S.reel===undefined)clip(S.s);else spin(w,S,n);
     w.querySelectorAll("[data-count]").forEach(function(el){var t0=performance.now();(function step(t){var k=Math.min(1,Math.max(0,(t-t0)/2500));el.textContent=Math.round(el.dataset.count*(1-Math.pow(1-k,3))).toLocaleString();if(k<1&&el.isConnected)requestAnimationFrame(step)})(t0)});
     var cells=w.querySelectorAll(".mo i");
     if(cells.length){var spot=function(){var k=Math.random()*cells.length|0;cells.forEach(function(x,i){var d=Math.abs(i%5-k%5)+Math.abs((i/5|0)-(k/5|0));x.classList.toggle("hi",d<2);x.classList.toggle("hero",!d)});clip(songs[+cells[k].dataset.c])};spot();iv=setInterval(spot,1600)}
     if(S.hold)w.querySelector(".pg").remove();else timer=setTimeout(function(){if(at<slides.length-1)show(at+1)},8000)
   }
+  /* fast spin that slows down and lands on the song */
+  function spin(w,S,n){
+    var box=w.querySelector(".reel"),strip=box.firstChild,one=!S.reel,size=box.offsetHeight,step=size+14,end=one?44:28,h="";
+    for(var i=0;i<end+3;i++){var x=i===end?S.s:S.pool[Math.random()*S.pool.length|0];h+='<i style="width:'+size+'px;background:'+bg(x)+';background-size:cover"></i>'}
+    strip.innerHTML=h;w.querySelector(".pill").textContent="Spinning…";
+    var mid=(box.offsetWidth-size)/2,to="translateX("+(mid-end*step)+"px)";
+    var a=strip.animate([{transform:"translateX("+mid+"px)"},{transform:to}],{duration:!anim?300:one?5500:3400,easing:one?"cubic-bezier(.12,.62,.08,1)":"cubic-bezier(.15,.65,.2,1)",fill:"forwards"});
+    a.onfinish=function(){
+      if(!box.isConnected||at!==n)return;
+      strip.style.transform=to;box.classList.add("done");strip.children[end].classList.add("win");
+      w.querySelector(".rv").classList.add("show");clip(S.s);
+      if(navigator.vibrate)navigator.vibrate(one?[60,60,140]:30);
+      if(one)grand(w);
+      timer=setTimeout(function(){if(at===n)show(n+1)},one?9000:4500)
+    }
+  }
+  function grand(w){
+    w.querySelector(".bd h2").textContent="Your #1 song";w.classList.add("grand");
+    var c='<div class="rays"></div><div class="flash"></div>',col=["#1ed760","#ffd23f","#ff5ca8","#5cd6ff","#fff"];
+    for(var i=0;i<90;i++)c+='<em style="left:'+Math.random()*100+'%;background:'+col[i%5]+';animation-delay:'+(Math.random()*1.8)+'s;animation-duration:'+(2.4+Math.random()*2)+'s"></em>';
+    var d=document.createElement("div");d.className="party";d.innerHTML=c;w.appendChild(d)
+  }
+  var rs=document.createElement("style");
+  rs.textContent="#wr .reel{height:min(52vw,28vh);flex:none;overflow:hidden;margin:18px -22px;padding:0}#wr .reel.done{overflow:visible}#wr .strip{display:flex;gap:14px;height:100%;width:max-content}#wr .strip i{flex:none;height:100%;border-radius:8px;transition:scale .6s cubic-bezier(.2,1.6,.4,1),opacity .5s}#wr .done .strip i{opacity:0}#wr .done .strip i.win{opacity:1;scale:1.18}#wr .rv{opacity:0;translate:0 30px;transition:.6s .25s}#wr .rv.show{opacity:1;translate:0}#wr.grand .done .strip i.win{scale:1.4;animation:wrGlow 1.6s ease-in-out infinite alternate}#wr.grand .rv h2{font-size:32px;margin-top:40px}#wr .party{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}#wr .party em{position:absolute;top:-20px;width:9px;height:15px;animation:wrFall linear both}#wr .rays{position:absolute;left:50%;top:45%;width:220vmax;height:220vmax;translate:-50% -50%;background:repeating-conic-gradient(rgba(255,210,63,.22) 0 8deg,transparent 8deg 20deg);-webkit-mask:radial-gradient(closest-side,#000,transparent);mask:radial-gradient(closest-side,#000,transparent);animation:wrSpin 18s linear infinite}#wr .flash{position:absolute;inset:0;background:#fff;animation:wrFlash .9s ease-out forwards}@keyframes wrGlow{from{box-shadow:0 0 20px 4px #ffd23f}to{box-shadow:0 0 60px 18px #ffd23f}}@keyframes wrFall{to{transform:translateY(110vh) rotate(720deg)}}@keyframes wrSpin{to{rotate:360deg}}@keyframes wrFlash{to{opacity:0}}";
+  document.head.appendChild(rs);
   function start(){
     var top=topSongs(5);if(!top.length)return toast("Play some songs first");
     activeAu.pause();
@@ -3143,7 +3168,7 @@ render=function(){
     add('<h2>'+word+'</h2><div class="big" data-count="'+mins+'">0</div><h2>minutes listened</h2>',top[1]);
     add('<h2>'+played.length+' songs kept you company</h2><p>But one rose above them all. Cue the countdown.</p>',top[2]);
     add('<div class="mo">'+wall.slice(0,35).map(function(x){return '<i data-c="'+songs.indexOf(x)+'" style="background:'+bg(x)+'"></i>'}).join("")+'</div>',top[3]);
-    for(var i=top.length-1;i>=0;i--)add('<h2>#'+(i+1)+'</h2>'+cv(top[i])+'<h2>'+esc(top[i].title)+'</h2><p>'+esc(top[i].artist)+", "+(top[i].plays||0)+' plays</p>',top[i]);
+    for(var i=top.length-1;i>=0;i--)slides.push({s:top[i],hold:true,reel:i,pool:wall,h:'<h2>'+(i?"#"+(i+1):"And your #1 is…")+'</h2><div class="reel"><div class="strip"></div></div><div class="rv"><h2>'+esc(top[i].title)+'</h2><p>'+esc(top[i].artist)+", "+(top[i].plays||0)+' plays</p></div>'});
     add('<h2>Your top songs</h2>'+rows(top.map(function(x){return{s:x,n:x.title}}))+'<p>Tap to change tracks</p>');
     if(albs.length)add('<h2>Your top albums</h2>'+rows(albs.map(function(a){return{s:a.cover||a.songs[0],n:a.name}})),albs[0].songs[0]);
     add('<h2>Your Top Songs '+year+'</h2>'+cv(top[0])+'<p>All your favourites in one playlist.</p><button class="act sv">Save playlist</button>',top[0],true);
