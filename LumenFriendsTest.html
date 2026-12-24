@@ -2625,6 +2625,170 @@ addEventListener("keydown",function(e){
 });
 
 
+/* ===== Collab playlists + Your Updates ===== */
+var ups=[],shared=[],cUn=[],cUid="";
+(function(){
+var css=document.createElement("style");
+css.textContent=".up{display:flex;gap:14px;align-items:center;width:100%;padding:12px 10px;text-align:left}.up .pic{position:relative;width:54px;height:54px;flex:none}.up .cv4{width:48px;height:48px;border-radius:4px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr}.up .av{display:grid;place-items:center;border-radius:50%;font-weight:800;width:54px;height:54px}.up .cv4+.av{position:absolute;right:0;bottom:-2px;width:28px;height:28px;font-size:12px;box-shadow:0 0 0 2px #282828}.up p{margin:0;font-size:14px;font-weight:600;line-height:1.35;flex:1;min-width:0}.up small{color:var(--dim);font-weight:400}.upb{display:flex;gap:8px;padding:0 10px 8px 78px}.upb button{padding:7px 16px;border-radius:99px;font-size:12px;font-weight:800;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}.upb .yes{background:var(--accent);color:#000;box-shadow:none}";
+document.head.appendChild(css);
+function uid(){return fbUser.uid}
+function key(s){return JSON.stringify([s.title,s.artist])}
+function sdoc(id){return FB.F.doc(FB.db,"shared",id)}
+function known(v){if(v)sv(pk("mm-shared"),JSON.stringify(v));try{return JSON.parse(localStorage.getItem(pk("mm-shared")))||[]}catch(e){return []}}
+function fail(e){console.warn(e);toast(fbMsg(e))}
+function note(to,type,p,id){
+  if(to===uid())return Promise.resolve();
+  var d={to:to,from:uid(),type:type,pl:p?p.id:"",plName:p?p.name.slice(0,40):"",at:Date.now()};
+  var c=FB.F.collection(FB.db,"updates");
+  return FB.F.setDoc(id?FB.F.doc(c,id):FB.F.doc(c),d)
+}
+function tell(p,type){p.members.forEach(function(m){note(m,type,p).catch(fail)})}
+
+/* local playlist changes -> shared copy */
+var _save=savePl;
+savePl=function(){
+  if(FB&&loggedIn()){
+    var here=[];
+    pls.forEach(function(p){
+      if(!p.shared)return;here.push(p.shared);
+      var seen=p.seen||[];
+      function keys(a,b){return a.filter(function(i){return b.indexOf(i)<0}).map(sById).filter(Boolean).map(key)}
+      var add=keys(p.ids,seen),del=keys(seen,p.ids),F=FB.F;
+      p.seen=p.ids.slice();
+      if(add.length)F.updateDoc(sdoc(p.shared),{songs:F.arrayUnion.apply(null,add)}).then(function(){
+        var s=shared.filter(function(x){return x.id===p.shared})[0];if(s)tell(s,"add")}).catch(fail);
+      if(del.length)F.updateDoc(sdoc(p.shared),{songs:F.arrayRemove.apply(null,del)}).catch(fail)
+    });
+    known().forEach(function(id){if(here.indexOf(id)<0)FB.F.updateDoc(sdoc(id),{members:FB.F.arrayRemove(uid())}).catch(fail)});
+    known(here)
+  }
+  _save()
+};
+
+/* shared copy -> local playlists */
+function pull(){
+  var here=[];
+  shared.forEach(function(d){
+    var p=pls.filter(function(x){return x.shared===d.id})[0];
+    if(!p){p={id:"s"+d.id,shared:d.id,ids:[]};pls.push(p)}
+    p.name=d.name;p.missing=[];p.ids=[];
+    d.songs.forEach(function(k){
+      var t;try{t=JSON.parse(k)}catch(e){return}
+      var want=songKey({title:t[0],artist:t[1]}),s=songs.filter(function(x){return songKey(x)===want})[0];
+      if(s)p.ids.push(s.id);else p.missing.push(t)
+    });
+    p.seen=p.ids.slice();here.push(d.id)
+  });
+  pls=pls.filter(function(p){return !p.shared||here.indexOf(p.shared)>-1});
+  known(here);_save();render()
+}
+
+function start(){
+  if(!FB||!loggedIn()||cUid===uid())return;
+  stop();cUid=uid();var F=FB.F;
+  cUn.push(F.onSnapshot(F.query(F.collection(FB.db,"updates"),F.where("to","==",uid())),function(q){
+    var list=q.docs.map(function(d){var v=d.data();v.doc=d.id;return v}).sort(function(a,b){return b.at-a.at}).slice(0,30);
+    Promise.all(list.map(function(u){return getPerson(u.from)})).then(function(){ups=list;refreshAlerts()})
+  },fail));
+  cUn.push(F.onSnapshot(F.query(F.collection(FB.db,"shared"),F.where("members","array-contains",uid())),function(q){
+    if(q.metadata.fromCache&&!q.docs.length)return;
+    shared=q.docs.map(function(d){var v=d.data();v.id=d.id;return v});pull()
+  },fail))
+}
+function stop(){cUn.forEach(function(u){u()});cUn=[];cUid="";ups=[];shared=[]}
+var _watch=watch,_unwatch=unwatch;
+watch=function(){_watch();start()};
+unwatch=function(){_unwatch();stop()};
+
+/* invites */
+function invite(p){
+  if(!loggedIn())return authForm("in","Log in to invite friends");
+  if(!friends.length)return toast("Add a friend first (avatar menu → Find people)");
+  openSheet('<div class="sh"><div class="meta"><div class="t">Invite to '+esc(p.name)+'</div></div></div>'+friends.map(function(f){return '<button class="act" data-inv="'+f.id+'">'+icon("plus")+'<span>'+esc(f.name)+'</span></button>'}).join(""));
+  $("sbody").querySelectorAll("[data-inv]").forEach(function(b){b.onclick=function(){
+    var to=b.dataset.inv,F=FB.F;
+    busy(b,function(){
+      var id=p.shared||uid()+"_"+p.id;
+      var ready=p.shared?F.updateDoc(sdoc(id),{invited:F.arrayUnion(to)}):
+        F.setDoc(sdoc(id),{owner:uid(),members:[uid()],invited:[to],name:p.name.slice(0,40),songs:p.ids.map(sById).filter(Boolean).map(key)});
+      return ready.then(function(){
+        p.shared=id;p.seen=p.ids.slice();savePl();
+        return note(to,"invite",{id:id,name:p.name},id+"_"+to)
+      }).then(function(){closeSheet();toast("Invite sent")})
+    })
+  }})
+}
+var _actions=pActions,_act=pAct,_render=render,_rel=relButtons;
+pActions=function(){
+  var h=_actions();
+  return sub.t==="pl"?h.replace(/<\/div>$/,'<button class="chip glass" data-pa="inv">Invite friends</button></div>'):h
+};
+pAct=function(a){if(a==="inv")return invite(curPl());_act(a)};
+render=function(){
+  _render();
+  if(!sub||sub.t!=="pl"||!curPl())return;
+  var L=$("list");
+  if(!L.querySelector("[data-pa]"))L.insertAdjacentHTML("afterbegin",pActions());
+  (curPl().missing||[]).forEach(function(t){L.insertAdjacentHTML("beforeend",'<div class="plr" style="opacity:.45"><div class="meta"><div class="t">'+esc(t[0])+'</div><div class="a">'+esc(t[1])+' · not on this device</div></div></div>')})
+};
+
+/* follow */
+relButtons=function(id){return _rel(id)+'<button data-follow="'+id+'">Follow</button>'};
+$("list").addEventListener("click",function(e){
+  var b=e.target.closest("[data-follow]");if(!b)return;
+  if(!loggedIn())return authForm("in");
+  var to=b.dataset.follow;
+  note(to,"follow",null,"follow_"+uid()+"_"+to).then(function(){b.textContent="Following"}).catch(fail)
+});
+
+/* Your Updates */
+function seenAt(){return +localStorage.getItem(pk("mm-upseen"))||0}
+var _count=alertCount;
+alertCount=function(){return _count()+(loggedIn()?ups.filter(function(u){return u.at>seenAt()}).length:0)};
+function ago(t){var m=Math.max(1,(Date.now()-t)/60000|0);return m<60?m+"m":m<1440?(m/60|0)+"hr":(m/1440|0)+"d"}
+function cover(u){
+  var p=pls.filter(function(x){return x.shared===u.pl})[0],a=(p?p.ids.map(sById).filter(Boolean):[]).slice(0,4),h="";
+  for(var i=0;i<4;i++){var s=a[i%(a.length||1)],art=s&&artUrl(s);h+='<i style="background:'+(art?"center/cover url("+art+")":color(u.plName+i))+'"></i>'}
+  return '<span class="cv4">'+h+'</span>'
+}
+function row(f,text,at,pic){
+  return '<button class="up" data-see="'+f.id+'"><span class="pic">'+(pic||"")+'<span class="av" style="background:'+color(f.name)+'">'+esc(f.name.charAt(0).toUpperCase())+'</span></span><p>'+esc(f.name)+" "+text+(at?' <small>• '+ago(at)+'</small>':'')+'</p></button>'
+}
+function btns(a,id){return '<div class="upb"><button class="yes" data-'+a+'yes="'+id+'">Accept</button><button data-'+a+'no="'+id+'">Decline</button></div>'}
+drawAlerts=function(){
+  var box=$("alerts");if(!box)return;
+  var items=[];
+  pending().forEach(function(r){items.push([r.at,row(people[r.from],"sent you a friend request",r.at)+btns("f",r.from)])});
+  accepted().forEach(function(r){items.push([r.at,row(people[r.to],"accepted your friend request",r.at)])});
+  ups.forEach(function(u){
+    var f=people[u.from];if(!f)return;
+    var n=esc(u.plName),t={invite:"invited you to collaborate on "+n,join:"joined your playlist, "+n,add:"added to your playlist, "+n,follow:"started following you"}[u.type];
+    if(t)items.push([u.at,row(f,t,u.at,u.pl?cover(u):"")+(u.type==="invite"?btns("i",u.doc):"")])
+  });
+  box.innerHTML=items.sort(function(a,b){return b[0]-a[0]}).map(function(x){return x[1]}).join("")||'<div class="empty" style="padding:20px">'+esc(reqError||"No updates yet")+'</div>';
+  function on(sel,fn){box.querySelectorAll("["+sel+"]").forEach(function(b){b.onclick=function(){fn(b.getAttribute(sel),b)}})}
+  on("data-see",function(id){closeSheet();openProfile();found=[people[id]].filter(Boolean);seePerson(id)});
+  on("data-fyes",accept);
+  on("data-fno",function(id,b){unlink(id,b,"Request declined")});
+  function answer(docId,b,yes){
+    var u=ups.filter(function(x){return x.doc===docId})[0],F=FB.F;if(!u)return;
+    busy(b,function(){
+      var c={invited:F.arrayRemove(uid())};if(yes)c.members=F.arrayUnion(uid());
+      return F.updateDoc(sdoc(u.pl),c).then(function(){
+        if(yes)note(u.from,"join",{id:u.pl,name:u.plName}).catch(fail);
+        toast(yes?"You joined "+u.plName:"Invite declined");
+        return F.deleteDoc(F.doc(FB.db,"updates",docId))
+      })
+    })
+  }
+  on("data-iyes",function(id,b){answer(id,b,true)});
+  on("data-ino",function(id,b){answer(id,b,false)});
+  if(ups.length){sv(pk("mm-upseen"),String(Date.now()));paintAvatar()}
+};
+var _open=openAlerts;
+openAlerts=function(){_open();var t=$("sbody").querySelector(".sh .t");if(t&&$("alerts"))t.textContent="Your Updates"};
+})();
+
 /* ===== Wrapped ===== */
 (function(){
   var font=document.createElement("link");font.rel="stylesheet";font.href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;800&display=swap";document.head.appendChild(font);
