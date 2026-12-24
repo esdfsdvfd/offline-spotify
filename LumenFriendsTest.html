@@ -2669,7 +2669,9 @@ savePl=function(){
 function pull(){
   var here=[];
   shared.forEach(function(d){
-    var p=pls.filter(function(x){return x.shared===d.id})[0];
+    var same=pls.filter(function(x){return x.shared===d.id});
+    var p=same.filter(function(x){return x.id!=="s"+d.id})[0]||same[0];
+    pls=pls.filter(function(x){return x.shared!==d.id||x===p});
     if(!p){p={id:"s"+d.id,shared:d.id,ids:[]};pls.push(p)}
     p.name=d.name;p.missing=[];p.ids=[];
     d.songs.forEach(function(k){
@@ -2714,10 +2716,11 @@ function invite(p){
     var to=b.dataset.inv,F=FB.F;
     busy(b,function(){
       var id=p.shared||uid()+"_"+p.id;
-      var ready=p.shared?F.updateDoc(sdoc(id),{invited:F.arrayUnion(to)}):
+      var fresh=!p.shared;if(fresh){p.shared=id;p.seen=p.ids.slice()}
+      var ready=!fresh?F.updateDoc(sdoc(id),{invited:F.arrayUnion(to)}):
         F.setDoc(sdoc(id),{owner:uid(),members:[uid()],invited:[to],name:p.name.slice(0,40),songs:p.ids.map(sById).filter(Boolean).map(key)});
-      return ready.then(function(){
-        p.shared=id;p.seen=p.ids.slice();savePl();
+      return ready.catch(function(e){if(fresh){delete p.shared;delete p.seen}throw e}).then(function(){
+        savePl();
         return note(to,"invite",{id:id,name:p.name},id+"_"+to)
       }).then(function(){closeSheet();toast("Invite sent")})
     })
