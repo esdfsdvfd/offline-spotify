@@ -2520,7 +2520,7 @@ openDB().then(all).then(async function(a){songs=a.sort(function(x,y){return x.ti
    */
 var DR_FOLDER="1PQ_Cx5iTKxKp1B_ldcdI2YcRPlcjZO6E";
 var DR_KEY="AIzaSyDgpEuY9AYnzig1KoKMFngyvfwfE1-KvJA"; /* WARNING: this key is visible to anyone who opens the file. Restrict it in Google Cloud (HTTP referrers) or leave blank so each user pastes their own. */
-var dr={files:null,canvas:[],sel:{},q:"",busy:false,stop:false,msg:"",pct:0};
+var dr={files:null,canvas:[],view:"songs",folder:false,sel:{},q:"",busy:false,stop:false,msg:"",pct:0};
 
 /* ---- canvas videos from the "Song canvas art" folder: title_artist_number.mp4 ---- */
 var DR_CANVAS=/^song[\s_-]*canvas([\s_-]*art)?$/i;
@@ -2550,25 +2550,46 @@ function cvWanted(s){
   var f=cvFind(s);
   return f&&f.id!==s.canvasSkip&&!(s.canvas&&s.canvasDrive===f.id)?f:null
 }
+async function drCanvasGet(s,f){
+  var blob=await(await drApi("/"+f.id+"?alt=media")).blob();
+  if(!blob.size||(f.size&&blob.size<+f.size))throw new Error("the download was cut off");
+  if(/^text\/html/.test(blob.type))throw new Error("Google sent a web page instead of the video");
+  var type=/^(video\/|image\/gif)/.test(blob.type)?blob.type:/^(video\/|image\/gif)/.test(f.mimeType)?f.mimeType:"video/mp4";
+  if(songs.indexOf(s)<0)return; /* removed while downloading */
+  if(canvasUrls[s.id]){try{URL.revokeObjectURL(canvasUrls[s.id].u)}catch(e){}delete canvasUrls[s.id]}
+  if(!s.canvas)s.canvasOn=true;
+  s.canvas=new Blob([blob],{type:type});s.canvasMime=type;s.canvasDrive=f.id;
+  if(!(await put(s)))throw new Error("couldn’t save (storage may be full)");
+  if(cur===s)applyCanvas(s)
+}
+function cvSongFor(f){
+  var k=cvFileKey(f.name),m=songs.filter(function(s){return cvSongKeys(s)[k]});
+  return m.filter(function(s){return s.canvasDrive===f.id})[0]||m.filter(hasAudio)[0]||m[0]
+}
+/* tap a video: attach it if needed, then play the song with it */
+async function cvOpen(id){
+  var f=dr.canvas.filter(function(x){return x.id===id})[0],s=f&&cvSongFor(f);
+  if(!f||dr.busy)return;
+  if(!s)return toast("No song in your library matches this video");
+  if(s.canvasDrive!==f.id||!s.canvas){
+    dr.busy=true;dr.msg="Getting canvas: "+s.title;dr.pct=0;render();
+    try{await drCanvasGet(s,f);s.canvasSkip=null;dr.msg=""}catch(e){console.warn("canvas",e);dr.msg="Canvas failed: "+(e.message||e)}
+    dr.busy=false;render();
+    if(s.canvasDrive!==f.id)return
+  }
+  if(!hasAudio(s))return toast("Canvas saved. Re-add the song to play it");
+  s.canvasOn=true;put(s);
+  if(cur!==s){playList=songs.slice();play(s)}else{applyCanvas(s);activeAu.play().catch(function(){})}
+  $("full").classList.add("open")
+}
 async function drCanvasSync(){
   var todo=songs.map(function(s){return {s:s,f:cvWanted(s)}}).filter(function(x){return x.f});
   var done=0,failed=0;
   for(var i=0;i<todo.length&&!dr.stop;i++){
     var s=todo[i].s,f=todo[i].f;
     dr.msg="Getting canvas "+(i+1)+" of "+todo.length+": "+s.title;dr.pct=i/todo.length*100;if(tab==="drive")render();
-    try{
-      var blob=await(await drApi("/"+f.id+"?alt=media")).blob();
-      if(!blob.size||(f.size&&blob.size<+f.size))throw new Error("the download was cut off");
-      if(/^text\/html/.test(blob.type))throw new Error("Google sent a web page instead of the video");
-      var type=/^(video\/|image\/gif)/.test(blob.type)?blob.type:/^(video\/|image\/gif)/.test(f.mimeType)?f.mimeType:"video/mp4";
-      if(songs.indexOf(s)<0)continue; /* removed while downloading */
-      if(canvasUrls[s.id]){try{URL.revokeObjectURL(canvasUrls[s.id].u)}catch(e){}delete canvasUrls[s.id]}
-      if(!s.canvas)s.canvasOn=true;
-      s.canvas=new Blob([blob],{type:type});s.canvasMime=type;s.canvasDrive=f.id;
-      if(!(await put(s)))throw new Error("couldn’t save (storage may be full)");
-      if(cur===s)applyCanvas(s);
-      done++
-    }catch(e){console.warn("canvas",f.name,e);failed++;if(e.blocked)break}
+    try{await drCanvasGet(s,f);done++}
+    catch(e){console.warn("canvas",f.name,e);failed++;if(e.blocked)break}
   }
   return (done?done+" canvas"+(done===1?"":"es")+" added":"")+(failed?(done?", ":"")+failed+" canvas"+(failed===1?"":"es")+" failed":"")
 }
@@ -2593,20 +2614,20 @@ async function drApi(path){
 async function drLoad(){
   if(dr.busy)return;dr.busy=true;dr.stop=false;dr.msg="Reading the folder…";render();
   try{
-    var folders=[DR_FOLDER],seen={},out=[],vids=[],inCanvas={};
+    var folders=[DR_FOLDER],seen={},out=[],vids=[],inCanvas={},found=false;
     while(folders.length){
       var id=folders.shift();if(seen[id])continue;seen[id]=1;var page="";
       do{
         var j=await(await drApi("?q="+encodeURIComponent("'"+id+"' in parents and trashed=false")+"&pageSize=1000&includeItemsFromAllDrives=true&fields="+encodeURIComponent("nextPageToken,files(id,name,mimeType,size)")+(page?"&pageToken="+page:""))).json();
         (j.files||[]).forEach(function(f){
-          if(f.mimeType==="application/vnd.google-apps.folder"){folders.push(f.id);if(inCanvas[id]||DR_CANVAS.test(f.name.trim()))inCanvas[f.id]=1}
+          if(f.mimeType==="application/vnd.google-apps.folder"){folders.push(f.id);if(inCanvas[id]||DR_CANVAS.test(f.name.trim())){inCanvas[f.id]=1;found=true}}
           else if(inCanvas[id]){if(/^video\/|^image\/gif/.test(f.mimeType)||/\.(mp4|webm|mov|m4v|gif)$/i.test(f.name))vids.push(f)}
           else if(/^audio\//.test(f.mimeType)||/\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(f.name))out.push(f)
         });
         page=j.nextPageToken||""
       }while(page)
     }
-    dr.files=out.sort(function(a,b){return a.name.localeCompare(b.name)});dr.canvas=vids;
+    dr.files=out.sort(function(a,b){return a.name.localeCompare(b.name)});dr.canvas=vids.sort(function(a,b){return a.name.localeCompare(b.name)});dr.folder=found;
     dr.msg=out.length?"":"No songs found. Check the folder is shared with “Anyone with the link”."
     var got=await drCanvasSync();if(got)dr.msg=got+(dr.msg?" · "+dr.msg:"");
   }catch(e){dr.msg=e.name==="TypeError"?"Couldn’t reach Google. Open Lumen in your web browser (not a file preview), check your internet, and turn off content blockers.":e.message}
@@ -2643,12 +2664,19 @@ function drBtn(a,label,off){return '<button class="chip glass" data-dr="'+a+'"'+
 function drFilter(){document.querySelectorAll("[data-drn]").forEach(function(r){r.style.display=r.dataset.drn.indexOf(dr.q)>-1?"":"none"})}
 function renderDrive(){
   $("h1").textContent="Drive";$("back").style.display="none";$("sw").classList.remove("show");
+  var cv=dr.view==="canvas";
   var L=$("list"),F=dr.files||[],n=F.filter(function(f){return dr.sel[f.id]}).length;
-  $("count").textContent=dr.files?F.length+" songs in Drive":"Get songs from Google Drive";
+  $("count").textContent=!dr.files?"Get songs from Google Drive":cv?dr.canvas.length+" canvas video"+(dr.canvas.length===1?"":"s")+" in Drive":F.length+" songs in Drive";
   if(!drKey()){L.innerHTML='<div class="empty"><b>Connect Google Drive</b>Paste a Google API key with the Drive API turned on.</div><label class="fld">API key<input id="drk" autocomplete="off"></label><button class="save" data-dr="key">Save key</button>';return}
   var h=dr.msg?'<div class="sbox glass"><span>'+esc(dr.msg)+'</span>'+(dr.busy&&dr.files?'<div class="level-track"><div class="level-fill" style="width:'+dr.pct+'%"></div></div>':'')+'</div>':'';
   if(!dr.busy&&dr.failed&&dr.failed.length)h+='<div class="sbox glass"><span>If it keeps failing: tap a song below to download it with Google, then add it with + → From this phone.</span>'+dr.failed.slice(0,10).map(function(f){return '<a style="display:block;margin-top:8px;color:var(--accent);word-break:break-word" target="_blank" rel="noopener" href="https://drive.google.com/uc?export=download&id='+encodeURIComponent(f.id)+'">'+esc(f.name)+'</a>'}).join("")+'</div>';
-  h+='<div class="pact" style="flex-wrap:wrap">'+(dr.files?(dr.busy?drBtn("stop","Stop after this song"):drBtn("new","Download new")+drBtn("all","Download all")+drBtn("sel","Download selected ("+n+")",!n)+drBtn("pick",n?"Clear":"Select all")):"")+(dr.busy?"":drBtn("load",dr.files?"Refresh":"Show songs")+(DR_KEY?"":drBtn("forget","Change key")))+'</div>';
+  h+='<div class="pact" style="flex-wrap:wrap">'+(dr.files&&!cv?(dr.busy?drBtn("stop","Stop after this song"):drBtn("new","Download new")+drBtn("all","Download all")+drBtn("sel","Download selected ("+n+")",!n)+drBtn("pick",n?"Clear":"Select all")):dr.busy&&dr.files?drBtn("stop","Stop"):"")+(dr.busy?"":(cv?drBtn("songs","Show songs")+drBtn("load","Refresh"):drBtn("load",dr.files?"Refresh":"Show songs")+drBtn("canvas","Show canvas"))+(DR_KEY?"":drBtn("forget","Change key")))+'</div>';
+  if(cv){
+    if(dr.files&&!dr.busy&&!dr.canvas.length)h+='<div class="empty"><b>'+(dr.folder?"No videos in the folder":"Folder not found")+'</b>'+(dr.folder?"Add MP4s to Song canvas art, then tap Refresh.":"Put a folder named Song canvas art inside your songs folder, then tap Refresh.")+'</div>';
+    h+=dr.canvas.map(function(f){var s=cvSongFor(f),u=s&&artUrl(s),has=s&&s.canvas&&s.canvasDrive===f.id;
+      return '<button class="plr" data-dr="c:'+f.id+'"><div class="art" style="background:'+(u?"center/cover url("+u+")":color(f.name))+'">'+(u?"":icon("image"))+'</div><div class="meta"><div class="t">'+esc(s?s.title+" · "+s.artist:f.name)+'</div><div class="a">'+esc(s?f.name:"No matching song in your library")+'</div></div><div style="flex:none;font-weight:800;font-size:13px;color:'+(has?"#34c759":"var(--dim)")+'">'+(has?"▶ Play":s?"Add":"")+'</div></button>'}).join("");
+    L.innerHTML=h;return
+  }
   if(F.length)h+='<label class="fld"><input id="drq" placeholder="Filter songs" value="'+esc(dr.q)+'"></label>';
   h+=F.map(function(f){var got=drHas(f),on=dr.sel[f.id],x=drInfo(f);
     return '<button class="plr" data-dr="t:'+f.id+'" data-drn="'+esc((f.name+" "+x.title+" "+x.artist).toLowerCase())+'" aria-pressed="'+!!on+'"><div class="art" style="background:'+(x.u?"center/cover url("+x.u+")":color(x.title))+'">'+(x.u?"":esc(x.title.charAt(0).toUpperCase()))+'</div><div class="meta"><div class="t">'+esc(x.title)+'</div><div class="a">'+esc(x.artist)+'</div></div><div style="flex:none;font-weight:800;color:'+(got?"#34c759":on?"var(--accent)":"var(--dim)")+'">'+(got?"Saved":on?"✓":"○")+'</div></button>'}).join("");
@@ -2660,6 +2688,9 @@ $("list").addEventListener("click",function(e){
   if(a==="key"){var k=$("drk").value.trim();if(!k)return;sv("mm-gkey",k);return drLoad()}
   if(a==="forget"){sv("mm-gkey","");dr.files=null;dr.msg="";return render()}
   if(a==="load")return drLoad();
+  if(a==="canvas"){dr.view="canvas";return dr.files?render():drLoad()}
+  if(a==="songs"){dr.view="songs";return render()}
+  if(a.indexOf("c:")===0)return cvOpen(a.slice(2));
   if(a==="new")return drGet(F.filter(function(f){return !drHas(f)}));
   if(a==="all")return drGet(F);
   if(a==="sel")return drGet(F.filter(function(f){return dr.sel[f.id]}));
