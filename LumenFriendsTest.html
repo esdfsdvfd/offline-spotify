@@ -479,6 +479,17 @@ button,input,textarea,select{touch-action:manipulation;}
 .pfrow{display:flex;align-items:center;gap:4px}
 .pfrow .act{flex:1;min-width:0}
 
+.pfav.dot{position:relative}
+.pfav.dot::after,.badge{background:#ff453a}
+.pfav.dot::after{content:"";position:absolute;top:-1px;right:-1px;width:11px;height:11px;border-radius:50%;box-shadow:0 0 0 2px var(--bg)}
+.badge{min-width:20px;padding:2px 6px;border-radius:999px;font-size:12px;font-weight:800;text-align:center}
+.alrow{display:flex;align-items:center;gap:8px;padding:4px 6px}
+.alrow .plr{flex:1;min-width:0}
+.alrow .a{white-space:normal}
+header h1{font-size:clamp(22px,6.4vw,28px)}
+.alrow>button:not(.plr){padding:8px 12px;border-radius:999px;font-size:12px;font-weight:800;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+.alrow>button.yes{background:var(--accent);color:#000;box-shadow:none}
+
 </style>
 </head>
 <body>
@@ -2005,7 +2016,8 @@ function avText(p){return p.pic?"":esc(p.name.charAt(0).toUpperCase())}
 function paintAvatar(){
   var b=$("pfBtn"),p=me();
   b.style.display=(!sub&&tab!=="drive")?"grid":"none";
-  b.style.background=avBg(p);b.innerHTML=avText(p)
+  b.style.background=avBg(p);b.innerHTML=avText(p);
+  b.classList.toggle("dot",alertCount()>0)
 }
 function openProfile(){if(tab!=="home")setTab("home");sub={t:"profile"};render();enterAnim();publish()}
 function renderProfile(){
@@ -2041,7 +2053,7 @@ function editProfile(){
   function name(){p.name=$("pfn").value.trim()||p.name}
   $("pfph").onclick=function(){name();saveProfiles();closeSheet();render();$("pfimg").click()};
   if($("pfrm"))$("pfrm").onclick=function(){name();p.pic="";saveProfiles();closeSheet();render()};
-  $("pfs").onclick=function(){name();saveProfiles();closeSheet();render();toast("Profile saved")}
+  $("pfs").onclick=function(){name();saveProfiles();closeSheet();render();publish();toast("Profile saved")}
 }
 $("pfimg").onchange=function(){
   var f=this.files[0];this.value="";if(!f)return;
@@ -2095,7 +2107,7 @@ function newProfile(){
     if(saveProfiles())switchProfile(id)
   }
 }
-$("pfBtn").onclick=openProfile;
+$("pfBtn").onclick=openMenu;
 $("list").addEventListener("click",function(e){
   var b=e.target.closest("[data-pf]");if(!b)return;
   if(b.dataset.pf==="photo")$("pfimg").click();
@@ -2129,7 +2141,7 @@ function loadFB(){
     var app=m[0].initializeApp(FIREBASE_CONFIG);
     FB={A:m[1],F:m[2],auth:m[1].getAuth(app),db:m[2].getFirestore(app)};
     return new Promise(function(res){
-      FB.A.onAuthStateChanged(FB.auth,function(u){fbUser=u;if(sub&&sub.t==="profile")render();res()})
+      FB.A.onAuthStateChanged(FB.auth,function(u){fbUser=u;if(sub&&sub.t==="profile")render();watch();res()})
     })
   });
   fbLoading.catch(function(){fbLoading=null}); /* offline: try again next time */
@@ -2196,7 +2208,7 @@ function linkAccount(username){
   if(!saveProfiles())return;
   closeSheet();
   if(p.id!==PID)return switchProfile(p.id);
-  render();publish();toast("Logged in as @"+username)
+  render();publish();watch();toast("Logged in as @"+username)
 }
 function finishLogin(){
   return FB.F.getDoc(userRef(fbUser.uid)).then(function(d){
@@ -2244,7 +2256,7 @@ function authForm(mode,title){
   }
 }
 function logOut(){
-  publish().then(function(){return FB.A.signOut(FB.auth)}).then(function(){
+  publish().then(function(){unwatch();return FB.A.signOut(FB.auth)}).then(function(){
     fbUser=null;
     var p=profiles.filter(function(x){return !x.account})[0];
     if(!p){p={id:"p"+Date.now().toString(36),name:"Guest",pic:""};profiles.push(p)}
@@ -2302,7 +2314,6 @@ function renderFriend(){
   $("back").style.display="grid";$("sw").classList.remove("show");
   $("h1").textContent="Profile";$("count").textContent="";
   view=[];
-  var added=friends.some(function(x){return x.id===f.id});
   var tracks=f.tracks.map(function(t,i){
     var key=songKey({title:t[0],artist:t[1]}),s=songs.filter(function(x){return songKey(x)===key&&hasAudio(x)})[0];
     var inner='<div class="rank">'+(i+1)+'</div><div class="meta"><div class="t">'+esc(t[0])+'</div><div class="a">'+esc(t[1])+(s?'':' · not in your library')+'</div></div>';
@@ -2313,7 +2324,7 @@ function renderFriend(){
   function line(a,b){return '<div class="plr"><div class="meta"><div class="t">'+esc(a)+'</div>'+(b?'<div class="a">'+b+'</div>':'')+'</div></div>'}
   $("list").innerHTML='<div class="home"><div class="pfhead"><div class="pfpic" style="background:'+color(f.name)+'">'+esc(f.name.charAt(0).toUpperCase())+'</div>'
     +'<div class="pfname">'+esc(f.name)+'</div><div class="pfsub">'+(f.username?'@'+esc(f.username)+' · ':'')+'Level '+f.level+' · '+f.mins+' min listened</div>'
-    +'<div class="pfacts"><button data-ac="'+(added?'remove':'add')+'">'+(added?'Remove friend':'Add friend')+'</button></div></div>'
+    +'<div class="pfacts">'+relButtons(f.id)+'</div></div>'
     +sec("Top artists",f.artists.map(function(a){return line(a)}).join(""))
     +sec("Top tracks",tracks)
     +sec("Playlists",f.pls.map(function(p){return line(p[0],p[1]+" song"+(p[1]===1?"":"s"))}).join(""))
@@ -2326,9 +2337,139 @@ $("list").addEventListener("click",function(e){
   else if(a==="out")logOut();
   else if(a==="find")findPeople();
   else if(a.indexOf("see:")===0)seePerson(a.slice(4));
-  else if(a==="add"){friends.push(sub.f);saveFriends();render();toast("Added "+sub.f.name)}
-  else if(a==="remove"){friends=friends.filter(function(x){return x.id!==sub.id});saveFriends();render();toast("Friend removed")}
+  else if(a==="add")sendRequest(sub.id,b);
+  else if(a==="accept")accept(sub.id,b);
+  else if(a==="decline"||a==="cancel")unlink(sub.id,b,a==="cancel"?"Request cancelled":"Request declined");
+  else if(a==="remove"){if(!b._a){b._a=1;b.textContent="Tap again to remove";return}unlink(sub.id,b,"Friend removed")}
 });
+
+/* ===== Friend requests, alerts and the avatar menu =====
+   requests/{from}_{to}: {from,to,status:"pending"|"accepted",at} */
+var reqOut=null,reqIn=null,unsubs=[],watching="",people={},reqError="",syncGen=0;
+function unwatch(){unsubs.forEach(function(u){u()});unsubs=[];watching="";reqOut=reqIn=null;people={};syncGen++}
+function watch(){
+  if(!FB||!loggedIn()||watching===fbUser.uid)return;
+  unwatch();watching=fbUser.uid;reqError="";
+  var F=FB.F,col=F.collection(FB.db,"requests");
+  [["from",function(v){reqOut=v}],["to",function(v){reqIn=v}]].forEach(function(x){
+    unsubs.push(F.onSnapshot(F.query(col,F.where(x[0],"==",fbUser.uid)),function(snap){
+      if(snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)return; /* offline: keep what we have */
+      x[1](snap.docs.map(function(d){return d.data()}));syncPeople()
+    },function(e){console.warn("requests",e);reqError=fbMsg(e);unwatch();refreshAlerts()}))
+  })
+}
+function getPerson(id){
+  if(people[id])return Promise.resolve(people[id]);
+  return FB.F.getDoc(userRef(id)).then(function(d){var f=d.exists()&&fromDoc(d);if(f)people[id]=f;return f||null}).catch(function(){return null})
+}
+function syncPeople(){
+  if(!reqOut||!reqIn)return;
+  var gen=++syncGen,all=reqOut.concat(reqIn),ids=all.map(function(r){return r.from===fbUser.uid?r.to:r.from});
+  Promise.all(ids.map(getPerson)).then(function(){
+    if(gen!==syncGen)return;
+    var old=friends;
+    friends=all.filter(function(r){return r.status==="accepted"}).map(function(r){
+      var id=r.from===fbUser.uid?r.to:r.from;
+      return people[id]||old.filter(function(f){return f.id===id})[0]
+    }).filter(Boolean);
+    saveFriends();refreshAlerts()
+  })
+}
+function refreshAlerts(){
+  paintAvatar();
+  if(sub&&(sub.t==="profile"||sub.t==="friend"))render();
+  if($("alerts"))drawAlerts()
+}
+function outTo(id){return (reqOut||[]).filter(function(r){return r.to===id})[0]}
+function inFrom(id){return (reqIn||[]).filter(function(r){return r.from===id})[0]}
+function pending(){return (reqIn||[]).filter(function(r){return r.status==="pending"&&people[r.from]})}
+function seenList(){try{var v=JSON.parse(localStorage.getItem(pk("mm-seen")));return Array.isArray(v)?v:[]}catch(e){return []}}
+function accepted(){return (reqOut||[]).filter(function(r){return r.status==="accepted"&&people[r.to]})}
+function unseen(){var s=seenList();return accepted().filter(function(r){return s.indexOf(r.to+":"+r.at)<0})}
+function alertCount(){return loggedIn()?pending().length+unseen().length:0}
+function relButtons(id){
+  var o=outTo(id),i=inFrom(id);
+  if((o&&o.status==="accepted")||(i&&i.status==="accepted"))return '<button data-ac="remove">Remove friend</button>';
+  if(i)return '<button data-ac="accept">Accept request</button><button data-ac="decline">Decline</button>';
+  if(o)return '<button data-ac="cancel">Cancel request</button>';
+  return '<button data-ac="add">Add friend</button>'
+}
+function reqRef(a,b){return FB.F.doc(FB.db,"requests",a+"_"+b)}
+function act(btn,work){
+  if(!loggedIn())return authForm("in");
+  busy(btn,function(){watch();return work()})
+}
+function sendRequest(id,btn){
+  act(btn,function(){
+    if(inFrom(id))return accept(id,btn); /* they asked first */
+    return FB.F.setDoc(reqRef(fbUser.uid,id),{from:fbUser.uid,to:id,status:"pending",at:Date.now()}).then(function(){toast("Request sent")})
+  })
+}
+function accept(id,btn){
+  act(btn,function(){return FB.F.updateDoc(reqRef(id,fbUser.uid),{status:"accepted"}).then(function(){toast("You’re now friends")})})
+}
+function unlink(id,btn,msg){
+  act(btn,function(){
+    var r=outTo(id)||inFrom(id);if(!r)return Promise.resolve();
+    return FB.F.deleteDoc(reqRef(r.from,r.to)).then(function(){toast(msg)})
+  })
+}
+
+function alertRow(id,note,buttons){
+  var f=people[id];
+  return '<div class="alrow"><button class="plr" data-see="'+f.id+'"><div class="art" style="border-radius:50%;background:'+color(f.name)+'">'+esc(f.name.charAt(0).toUpperCase())+'</div><div class="meta"><div class="t">'+esc(f.name)+'</div><div class="a">'+note+'</div></div></button>'+(buttons||"")+'</div>'
+}
+function drawAlerts(){
+  var box=$("alerts");if(!box)return;
+  var p=pending(),a=accepted().slice().sort(function(x,y){return y.at-x.at}).slice(0,10);
+  box.innerHTML=reqError?'<div class="empty" style="padding:20px">'+esc(reqError)+'</div>'
+    :(!reqOut||!reqIn)?'<div class="empty" style="padding:20px">Loading…</div>'
+    :(p.map(function(r){return alertRow(r.from,"Sent you a friend request",'<button class="yes" data-yes="'+people[r.from].id+'">Accept</button><button data-no="'+people[r.from].id+'">Decline</button>')}).join("")
+      +a.map(function(r){return alertRow(r.to,"Accepted your friend request")}).join("")
+      ||'<div class="empty" style="padding:20px">No alerts yet</div>');
+  box.querySelectorAll("[data-see]").forEach(function(b){b.onclick=function(){
+    var id=b.dataset.see;closeSheet();openProfile();found=[people[id]].filter(Boolean);seePerson(id)}});
+  box.querySelectorAll("[data-yes]").forEach(function(b){b.onclick=function(){accept(b.dataset.yes,b)}});
+  box.querySelectorAll("[data-no]").forEach(function(b){b.onclick=function(){unlink(b.dataset.no,b,"Request declined")}});
+  if(reqOut&&a.length){ /* opening Alerts marks accepted requests as read */
+    sv(pk("mm-seen"),JSON.stringify(a.map(function(r){return r.to+":"+r.at})));paintAvatar()
+  }
+}
+function openAlerts(){
+  if(!loggedIn())return authForm("in","Log in to see alerts");
+  openSheet('<div class="sh"><div class="meta"><div class="t">Alerts</div></div></div><div id="alerts"></div>');
+  reqError="";loadFB().then(watch).catch(function(e){reqError=fbMsg(e);drawAlerts()});
+  drawAlerts()
+}
+function item(id,ic,label,extra){return '<button class="act" id="'+id+'">'+icon(ic)+'<span style="flex:1">'+label+'</span>'+(extra||"")+'</button>'}
+function openMenu(){
+  var p=me(),n=alertCount(),on=loggedIn();
+  openSheet('<div class="sh"><span class="pfav" style="background:'+avBg(p)+'">'+avText(p)+'</span><div class="meta"><div class="t">'+esc(p.name)+'</div><div class="a">'+(on?'@'+esc(p.username||""):'Not logged in')+'</div></div></div>'
+    +item("mView","home","View profile")
+    +item("mAlerts","note","Alerts",n?'<span class="badge">'+n+'</span>':'')
+    +item("mFind","search","Find people")
+    +item("mSet","sliders","Account settings")
+    +item("mSwitch","queue","Switch profile")
+    +(on?'':item("mLogin","plus","Log in or create account")));
+  $("mView").onclick=function(){closeSheet();openProfile()};
+  $("mAlerts").onclick=openAlerts;
+  $("mFind").onclick=findPeople;
+  $("mSet").onclick=accountSettings;
+  $("mSwitch").onclick=openSwitcher;
+  if($("mLogin"))$("mLogin").onclick=function(){authForm("in")}
+}
+function accountSettings(){
+  var on=loggedIn();
+  openSheet('<div class="sh"><div class="meta"><div class="t">Account settings</div><div class="a">'+(on?esc(fbUser.email||""):'Not logged in')+'</div></div></div>'
+    +item("sEdit","edit","Edit name and photo")
+    +(on?item("sPass","sliders","Change password (by email)")+item("sOut","back","Log out"):item("sLogin","plus","Log in or create account")));
+  $("sEdit").onclick=editProfile;
+  if($("sLogin"))$("sLogin").onclick=function(){authForm("in")};
+  if($("sOut"))$("sOut").onclick=logOut;
+  if($("sPass"))$("sPass").onclick=function(){
+    busy(this,function(){return FB.A.sendPasswordResetEmail(FB.auth,fbUser.email).then(function(){toast("Check your email")})})
+  }
+}
 
 openDB().then(all).then(async function(a){songs=a.sort(function(x,y){return x.title.localeCompare(y.title)});applyStats();applyFavs();await restoreLyrDir();
   var ch=false,dead=0;
