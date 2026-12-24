@@ -555,6 +555,9 @@ button,input,textarea,select{touch-action:manipulation;}
 <audio id="au2" preload="metadata"></audio>
 <script>
 (function(){
+/* ===== Online accounts: paste your Firebase web config here (see setup notes) =====
+   var FIREBASE_CONFIG={apiKey:"...",authDomain:"...",projectId:"...",appId:"..."}; */
+var FIREBASE_CONFIG={apiKey:"AIzaSyDWIsjNZ-wN0TwuRwYutCsqqn_0zm0CAds",authDomain:"test1-ad820.firebaseapp.com",projectId:"test1-ad820",storageBucket:"test1-ad820.firebasestorage.app",messagingSenderId:"73745921790",appId:"1:73745921790:web:83f82f4fe06214403a97af",measurementId:"G-3SWQZG6LFX"};
 var $=function(i){return document.getElementById(i)},au=$("au"),au2=$("au2"),activeAu=au;
 var songs=[],view=[],cur=null,queue=[],shuffle=false,repeat=0,tab="home",q="",db=null,urls={},mem={},suppress=false,coverTarget=null,curUrl=null,xfade=false,xfadeMs=2800,xfading=false;
 /* profiles: "main" keeps the original storage keys, others get a suffix */
@@ -2004,7 +2007,7 @@ function paintAvatar(){
   b.style.display=(!sub&&tab!=="drive")?"grid":"none";
   b.style.background=avBg(p);b.innerHTML=avText(p)
 }
-function openProfile(){if(tab!=="home")setTab("home");sub={t:"profile"};render();enterAnim()}
+function openProfile(){if(tab!=="home")setTab("home");sub={t:"profile"};render();enterAnim();publish()}
 function renderProfile(){
   var p=me(),top=topSongs(5),liked=songs.filter(function(s){return s.fav}).length;
   var arts=artistBuckets().filter(function(a){return a.plays||a.secs}).slice(0,8);
@@ -2021,7 +2024,7 @@ function renderProfile(){
     +'<div class="pfhead"><button class="pfpic" data-pf="photo" aria-label="Change photo" style="background:'+avBg(p)+'">'+avText(p)+'</button>'
     +'<div class="pfname">'+esc(p.name)+'</div>'
     +'<div class="pfsub">'+pls.length+' playlist'+(pls.length===1?'':'s')+' · '+liked+' liked · Level '+levelInfo().level+' · '+mins+' min</div>'
-    +'<div class="pfacts"><button data-pf="edit">Edit profile</button><button data-pf="switch">Switch profile</button></div></div>'
+    +'<div class="pfacts"><button data-pf="edit">Edit profile</button><button data-pf="switch">Switch profile</button></div>'+accountBar()+'</div>'
     +(arts.length?hSec("Top artists",null,arts.map(hCardArtist).join("")):"")
     +(rows?'<section class="hsec"><div class="hsec-h"><b>Top tracks</b></div>'+rows+'</section>':'<div class="hempty"><b>No plays yet</b>Play some music and your top artists and tracks show up here.</div>')
     +(pls.length?hSec("Playlists","pls-tab",pls.map(hCardPl).join("")):"")
@@ -2068,7 +2071,10 @@ function openSwitcher(){
       return '<div class="pfrow"><button class="act" data-sw="'+p.id+'"><span class="pfav" style="background:'+avBg(p)+'">'+avText(p)+'</span><span style="flex:1">'+esc(p.name)+'</span>'+(p.id===PID?'<span style="color:var(--accent);font-size:12px;font-weight:700">Active</span>':'')+'</button>'
         +(del?'<button class="rb" data-del="'+p.id+'" aria-label="Delete '+esc(p.name)+'">'+icon("trash")+'</button>':'')+'</div>'}).join("")
     +'<button class="act" id="pfadd">'+icon("plus")+'<span>Add profile</span></button>');
-  $("sbody").querySelectorAll("[data-sw]").forEach(function(b){b.onclick=function(){switchProfile(b.dataset.sw)}});
+  $("sbody").querySelectorAll("[data-sw]").forEach(function(b){b.onclick=function(){
+    var p=profiles.filter(function(x){return x.id===b.dataset.sw})[0];
+    if(p.account&&p.id!==PID&&!(fbUser&&fbUser.uid===p.account))return authForm("in","Log in to open "+p.name);
+    switchProfile(p.id)}});
   $("sbody").querySelectorAll("[data-del]").forEach(function(b){b.onclick=function(){
     if(!b._a){b._a=1;b.style.color="var(--red)";toast("Tap again to delete this profile");return}
     var id=b.dataset.del;
@@ -2097,78 +2103,206 @@ $("list").addEventListener("click",function(e){
   else openSwitcher()
 });
 
-/* ===== Friend codes =====
-   No server: a code is a snapshot of the profile, packed into text. */
+/* ===== Accounts and friends ===== */
 var friends=[];
 function txt(v,n){return typeof v==="string"?v.slice(0,n||80):""}
 function num(v){v=Math.floor(+v);return v>0&&isFinite(v)?v:0}
 /* codes come from other people, so keep only the expected fields */
 function cleanFriend(d){
   if(!d||typeof d!=="object")return null;
-  var id=txt(d.id,24).replace(/[^a-z0-9]/gi,""),name=txt(d.name,30).trim();
+  var id=txt(d.id,128).replace(/[^a-z0-9]/gi,""),name=txt(d.name,30).trim();
   if(!id||!name)return null;
   function list(a,n,f){return Array.isArray(a)?a.slice(0,n).map(f):[]}
-  return {id:id,name:name,at:num(d.at),level:num(d.level)||1,mins:num(d.mins),
+  return {id:id,name:name,username:txt(d.username,20),at:num(d.at),level:num(d.level)||1,mins:num(d.mins),
     artists:list(d.artists,5,function(a){return txt(a)}).filter(Boolean),
     tracks:list(d.tracks,5,function(t){return [txt(t&&t[0]),txt(t&&t[1])]}).filter(function(t){return t[0]}),
     pls:list(d.pls,10,function(p){return [txt(p&&p[0],40),num(p&&p[1])]}).filter(function(p){return p[0]})}
 }
 try{friends=JSON.parse(localStorage.getItem(pk("mm-friends"))||"[]").map(cleanFriend).filter(Boolean)}catch(e){friends=[]}
 function saveFriends(){sv(pk("mm-friends"),JSON.stringify(friends))}
-function myUid(){var p=me();if(!p.uid){p.uid=Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-6);saveProfiles()}return p.uid}
-function myCode(){
-  var d={id:myUid(),name:me().name,at:Date.now(),level:levelInfo().level,mins:Math.floor(levelSeconds/60),
-    artists:artistBuckets().filter(function(a){return a.plays||a.secs}).slice(0,5).map(function(a){return a.name}),
-    tracks:topSongs(5).map(function(s){return [s.title,s.artist]}),
-    pls:pls.slice(0,10).map(function(p){return [p.name,p.ids.length]})};
-  var bytes=new TextEncoder().encode(JSON.stringify(d)),bin="";
-  bytes.forEach(function(b){bin+=String.fromCharCode(b)});
-  return "LUMEN1."+btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")
+var FBV="13.5.1",FB=null,fbUser=null,fbLoading=null,lastPub="";
+function loadFB(){
+  if(!FIREBASE_CONFIG)return Promise.reject(new Error("setup"));
+  if(fbLoading)return fbLoading;
+  var base="https://www.gstatic.com/firebasejs/"+FBV+"/firebase-";
+  fbLoading=Promise.all([import(base+"app.js"),import(base+"auth.js"),import(base+"firestore.js")]).then(function(m){
+    var app=m[0].initializeApp(FIREBASE_CONFIG);
+    FB={A:m[1],F:m[2],auth:m[1].getAuth(app),db:m[2].getFirestore(app)};
+    return new Promise(function(res){
+      FB.A.onAuthStateChanged(FB.auth,function(u){fbUser=u;if(sub&&sub.t==="profile")render();res()})
+    })
+  });
+  fbLoading.catch(function(){fbLoading=null}); /* offline: try again next time */
+  return fbLoading
 }
-function readCode(str){
-  var m=String(str).replace(/\s+/g,"").match(/LUMEN1\.([A-Za-z0-9_-]+)/);if(!m||m[1].length>20000)return null;
-  try{
-    var bin=atob(m[1].replace(/-/g,"+").replace(/_/g,"/"));
-    return cleanFriend(JSON.parse(new TextDecoder().decode(Uint8Array.from(bin,function(c){return c.charCodeAt(0)}))))
-  }catch(e){return null}
+function loggedIn(){return !!(fbUser&&me().account===fbUser.uid)}
+function fbMsg(e){
+  var c=(e&&e.code)||"";
+  if(e&&e.message==="setup")return "Online accounts aren’t set up yet";
+  if(e&&e.message==="taken")return "That username is taken";
+  if(/invalid-credential|wrong-password|user-not-found/.test(c))return "Wrong email or password";
+  if(c==="auth/email-already-in-use")return "That email already has an account — log in";
+  if(c==="auth/invalid-email")return "Enter a valid email";
+  if(c==="auth/weak-password")return "Use a password of at least 6 characters";
+  if(c==="auth/too-many-requests")return "Too many tries — wait a bit";
+  if(/permission-denied/.test(c))return "The database refused that (check the rules)";
+  return "Couldn’t connect"+(c?" ("+c+")":"")
 }
-function showMyCode(){
-  var code=myCode();
-  openSheet('<div class="sh"><div class="meta"><div class="t">Your friend code</div><div class="a" style="white-space:normal">Send it to a friend. It shows your name, level, top music and playlist names as of now.</div></div></div>'
-    +'<label class="fld"><textarea id="fcode" rows="4" readonly style="word-break:break-all"></textarea></label>'
-    +'<button class="save" id="fcopy">Copy code</button>'
-    +(navigator.share?'<button class="act" id="fshare" style="justify-content:center">Share</button>':''));
-  $("fcode").value=code;
-  $("fcopy").onclick=function(){
-    function manual(){$("fcode").focus();$("fcode").select();toast("Select all, then copy")}
-    if(!navigator.clipboard)return manual();
-    navigator.clipboard.writeText(code).then(function(){toast("Code copied")},manual)
-  };
-  if($("fshare"))$("fshare").onclick=function(){navigator.share({text:code}).catch(function(){})}
+function busy(btn,work){
+  btn.disabled=true;
+  return loadFB().then(work).catch(function(e){console.warn(e);toast(fbMsg(e))}).then(function(){btn.disabled=false})
 }
-function addFriend(){
-  openSheet('<label class="fld">Paste a friend code<textarea id="fin" rows="4" placeholder="LUMEN1.…"></textarea></label><button class="save" id="fadd">Add friend</button>');
-  $("fadd").onclick=function(){
-    var f=readCode($("fin").value);
-    if(!f)return toast("That code isn’t valid");
-    if(f.id===me().uid)return toast("That’s your own code");
-    var i=friends.map(function(x){return x.id}).indexOf(f.id);
-    if(i>=0&&f.at<friends[i].at)return toast("You already have a newer code");
-    if(i>=0)friends[i]=f;else friends.push(f);
-    saveFriends();closeSheet();render();toast(i>=0?"Updated "+f.name:"Added "+f.name)
+function cleanName(v){return String(v).toLowerCase().replace(/^@/,"").trim()}
+function validName(n){return /^[a-z0-9_]{3,20}$/.test(n)}
+function userRef(uid){return FB.F.doc(FB.db,"users",uid)}
+function nameRef(n){return FB.F.doc(FB.db,"usernames",n)}
+
+/* what other people can see: never the email, photo or song files */
+function snapshot(){
+  return JSON.stringify({level:levelInfo().level,mins:Math.floor(levelSeconds/60),
+    artists:artistBuckets().filter(function(a){return a.plays||a.secs}).slice(0,5).map(function(a){return a.name.slice(0,80)}),
+    tracks:topSongs(5).map(function(s){return [s.title.slice(0,80),s.artist.slice(0,80)]}),
+    pls:pls.slice(0,10).map(function(p){return [p.name.slice(0,40),p.ids.length]})})
+}
+function publish(){
+  if(!FB||!loggedIn()||!me().username)return Promise.resolve();
+  var d={username:me().username,name:me().name.slice(0,30),data:snapshot()},key=JSON.stringify(d);
+  if(key===lastPub)return Promise.resolve();
+  d.at=Date.now();
+  return FB.F.setDoc(userRef(fbUser.uid),d).then(function(){lastPub=key}).catch(function(e){console.warn("publish",e)})
+}
+setInterval(publish,300000);
+document.addEventListener("visibilitychange",function(){if(document.hidden)publish()});
+
+function claim(username){
+  return FB.F.runTransaction(FB.db,function(tx){
+    return tx.get(nameRef(username)).then(function(n){
+      if(n.exists())throw new Error("taken");
+      tx.set(nameRef(username),{uid:fbUser.uid});
+      tx.set(userRef(fbUser.uid),{username:username,name:username,data:snapshot(),at:Date.now()})
+    })
+  })
+}
+/* each account gets its own profile on this device */
+function linkAccount(username){
+  var mine=profiles.filter(function(p){return p.account===fbUser.uid})[0],here=me(),p=mine;
+  if(!p){
+    if(!here.account)p=here;
+    else{p={id:"p"+Date.now().toString(36),name:username,pic:""};profiles.push(p)}
+    p.account=fbUser.uid;
+    if(p.name==="You"||p.name==="Guest")p.name=username
+  }
+  p.username=username;
+  if(!saveProfiles())return;
+  closeSheet();
+  if(p.id!==PID)return switchProfile(p.id);
+  render();publish();toast("Logged in as @"+username)
+}
+function finishLogin(){
+  return FB.F.getDoc(userRef(fbUser.uid)).then(function(d){
+    if(d.exists())linkAccount(d.data().username);else pickUsername()
+  })
+}
+function pickUsername(){
+  openSheet('<label class="fld">Pick a username<input id="un" maxlength="20" autocapitalize="off" autocomplete="off" placeholder="letters, numbers, _"></label><button class="save" id="ungo">Save username</button>');
+  $("ungo").onclick=function(){
+    var n=cleanName($("un").value);
+    if(!validName(n))return toast("3–20 letters, numbers or _");
+    busy(this,function(){return claim(n).then(function(){linkAccount(n)})})
   }
 }
-function friendRow(f){return '<button class="plr" data-fr="open:'+f.id+'"><div class="art" style="border-radius:50%;background:'+color(f.name)+'">'+esc(f.name.charAt(0).toUpperCase())+'</div><div class="meta"><div class="t">'+esc(f.name)+'</div><div class="a">Level '+f.level+(f.artists[0]?' · Into '+esc(f.artists[0]):'')+'</div></div></button>'}
+function authForm(mode,title){
+  if(!FIREBASE_CONFIG)return toast("Online accounts aren’t set up yet");
+  var up=mode==="up";
+  openSheet('<div class="sh"><div class="meta"><div class="t">'+esc(title||(up?"Create account":"Log in"))+'</div>'
+    +(up?'<div class="a" style="white-space:normal">People who are logged in can find your username and see your level, top music and playlist names.</div>':'')+'</div></div>'
+    +(up?'<label class="fld">Username<input id="au_n" maxlength="20" autocapitalize="off" autocomplete="username" placeholder="letters, numbers, _"></label>':'')
+    +'<label class="fld">Email<input id="au_e" type="email" autocapitalize="off" autocomplete="email"></label>'
+    +'<label class="fld">Password<input id="au_p" type="password" autocomplete="'+(up?"new-password":"current-password")+'"></label>'
+    +'<button class="save" id="au_go">'+(up?"Create account":"Log in")+'</button>'
+    +'<button class="act" id="au_alt" style="justify-content:center">'+(up?"I already have an account":"Create a new account")+'</button>'
+    +(up?'':'<button class="act" id="au_forgot" style="justify-content:center;color:var(--dim);font-size:13px">Forgot password?</button>'));
+  $("au_alt").onclick=function(){authForm(up?"in":"up")};
+  if($("au_forgot"))$("au_forgot").onclick=function(){
+    var e=$("au_e").value.trim();if(!e)return toast("Type your email first");
+    busy(this,function(){return FB.A.sendPasswordResetEmail(FB.auth,e).then(function(){toast("Check your email")})})
+  };
+  $("au_go").onclick=function(){
+    var e=$("au_e").value.trim(),pw=$("au_p").value,n=up?cleanName($("au_n").value):"";
+    if(up&&!validName(n))return toast("Username: 3–20 letters, numbers or _");
+    if(!e||!pw)return toast("Enter your email and password");
+    busy(this,function(){
+      if(!up)return FB.A.signInWithEmailAndPassword(FB.auth,e,pw).then(function(c){fbUser=c.user;return finishLogin()});
+      return FB.F.getDoc(nameRef(n)).then(function(d){
+        if(d.exists())throw new Error("taken");
+        return FB.A.createUserWithEmailAndPassword(FB.auth,e,pw)
+      }).then(function(c){
+        fbUser=c.user;
+        return claim(n).then(function(){linkAccount(n)},function(x){pickUsername();throw x})
+      })
+    })
+  }
+}
+function logOut(){
+  publish().then(function(){return FB.A.signOut(FB.auth)}).then(function(){
+    fbUser=null;
+    var p=profiles.filter(function(x){return !x.account})[0];
+    if(!p){p={id:"p"+Date.now().toString(36),name:"Guest",pic:""};profiles.push(p)}
+    if(saveProfiles())switchProfile(p.id)
+  }).catch(function(e){toast(fbMsg(e))})
+}
+function accountBar(){
+  if(loggedIn())return '<div class="pfsub" style="margin-top:14px">@'+esc(me().username||"")+'</div><div class="pfacts"><button data-ac="find">Find people</button><button data-ac="out">Log out</button></div>';
+  return '<div class="pfacts"><button data-ac="in" style="background:var(--accent);color:#000;box-shadow:none">Log in</button><button data-ac="up">Create account</button><button data-ac="find">Find people</button></div>'
+}
+
+/* ---- finding people ---- */
+function fromDoc(d){
+  try{var v=d.data(),x=JSON.parse(v.data);x.id=d.id;x.name=v.name;x.username=v.username;x.at=v.at;return cleanFriend(x)}catch(e){return null}
+}
+function personRow(f){return '<button class="plr" data-ac="see:'+f.id+'"><div class="art" style="border-radius:50%;background:'+color(f.name)+'">'+esc(f.name.charAt(0).toUpperCase())+'</div><div class="meta"><div class="t">'+esc(f.name)+'</div><div class="a">'+(f.username?'@'+esc(f.username)+' · ':'')+'Level '+f.level+'</div></div></button>'}
+var found=[];
+function findPeople(){
+  if(!FIREBASE_CONFIG)return toast("Online accounts aren’t set up yet");
+  if(!loggedIn())return authForm("in","Log in to find people");
+  openSheet('<label class="fld">Search by username<input id="fq" type="search" autocapitalize="off" autocomplete="off" placeholder="username"></label><button class="save" id="fgo">Search</button><div id="fres"></div>');
+  function run(){
+    var q=cleanName($("fq").value).replace(/[^a-z0-9_]/g,"");
+    if(!q)return toast("Type a username");
+    busy($("fgo"),function(){
+      var F=FB.F;
+      return F.getDocs(F.query(F.collection(FB.db,"users"),F.orderBy("username"),F.startAt(q),F.endAt(q+"\uf8ff"),F.limit(10))).then(function(r){
+        found=r.docs.map(fromDoc).filter(function(f){return f&&f.id!==fbUser.uid});
+        var box=$("fres");if(!box)return;
+        box.innerHTML=found.length?found.map(personRow).join(""):'<div class="empty" style="padding:20px">No one found</div>';
+        box.querySelectorAll("[data-ac]").forEach(function(b){b.onclick=function(){closeSheet();seePerson(b.dataset.ac.slice(4))}})
+      })
+    })
+  }
+  $("fgo").onclick=run;
+  $("fq").onkeydown=function(e){if(e.key==="Enter")run()};
+  setTimeout(function(){var i=$("fq");if(i)i.focus()},320)
+}
+function seePerson(id){
+  var f=found.concat(friends).filter(function(x){return x.id===id})[0];if(!f)return;
+  sub={t:"friend",id:id,f:f,from:"profile"};render();enterAnim();
+  if(!FB||!loggedIn())return;
+  FB.F.getDoc(userRef(id)).then(function(d){
+    var n=d.exists()&&fromDoc(d);if(!n)return;
+    var i=friends.map(function(x){return x.id}).indexOf(id);if(i>=0){friends[i]=n;saveFriends()}
+    if(sub&&sub.t==="friend"&&sub.id===id){sub.f=n;render()}
+  }).catch(function(e){console.warn(e)})
+}
 function friendsSection(){
-  return '<section class="hsec"><div class="hsec-h"><b>Friends</b></div><div class="pfacts" style="margin:0 0 10px"><button data-fr="code">My friend code</button><button data-fr="add">Add friend</button></div>'
-    +(friends.length?friends.map(friendRow).join(""):'<div class="pfsub" style="text-align:center">No friends yet. Swap codes to see each other’s music.</div>')+'</section>'
+  return '<section class="hsec"><div class="hsec-h"><b>Friends</b></div>'
+    +(friends.length?friends.map(personRow).join(""):'<div class="pfsub" style="text-align:center">No friends yet. Tap Find people to search.</div>')+'</section>'
 }
 function renderFriend(){
-  var f=friends.filter(function(x){return x.id===sub.id})[0];
-  if(!f){sub={t:"profile"};return render()}
+  var f=sub.f;
   $("back").style.display="grid";$("sw").classList.remove("show");
-  $("h1").textContent="Friend";$("count").textContent="";
+  $("h1").textContent="Profile";$("count").textContent="";
   view=[];
+  var added=friends.some(function(x){return x.id===f.id});
   var tracks=f.tracks.map(function(t,i){
     var key=songKey({title:t[0],artist:t[1]}),s=songs.filter(function(x){return songKey(x)===key&&hasAudio(x)})[0];
     var inner='<div class="rank">'+(i+1)+'</div><div class="meta"><div class="t">'+esc(t[0])+'</div><div class="a">'+esc(t[1])+(s?'':' · not in your library')+'</div></div>';
@@ -2178,9 +2312,8 @@ function renderFriend(){
   function sec(title,body){return body?'<section class="hsec"><div class="hsec-h"><b>'+title+'</b></div>'+body+'</section>':''}
   function line(a,b){return '<div class="plr"><div class="meta"><div class="t">'+esc(a)+'</div>'+(b?'<div class="a">'+b+'</div>':'')+'</div></div>'}
   $("list").innerHTML='<div class="home"><div class="pfhead"><div class="pfpic" style="background:'+color(f.name)+'">'+esc(f.name.charAt(0).toUpperCase())+'</div>'
-    +'<div class="pfname">'+esc(f.name)+'</div><div class="pfsub">Level '+f.level+' · '+f.mins+' min listened</div>'
-    +(f.at?'<div class="pfsub">Updated '+esc(new Date(f.at).toLocaleDateString())+'</div>':'')
-    +'<div class="pfacts"><button data-fr="add">Update with new code</button><button data-fr="remove">Remove friend</button></div></div>'
+    +'<div class="pfname">'+esc(f.name)+'</div><div class="pfsub">'+(f.username?'@'+esc(f.username)+' · ':'')+'Level '+f.level+' · '+f.mins+' min listened</div>'
+    +'<div class="pfacts"><button data-ac="'+(added?'remove':'add')+'">'+(added?'Remove friend':'Add friend')+'</button></div></div>'
     +sec("Top artists",f.artists.map(function(a){return line(a)}).join(""))
     +sec("Top tracks",tracks)
     +sec("Playlists",f.pls.map(function(p){return line(p[0],p[1]+" song"+(p[1]===1?"":"s"))}).join(""))
@@ -2188,14 +2321,13 @@ function renderFriend(){
   syncRows()
 }
 $("list").addEventListener("click",function(e){
-  var b=e.target.closest("[data-fr]");if(!b)return;var a=b.dataset.fr;
-  if(a==="code")showMyCode();
-  else if(a==="add")addFriend();
-  else if(a.indexOf("open:")===0){sub={t:"friend",id:a.slice(5),from:"profile"};render();enterAnim()}
-  else if(a==="remove"){
-    if(!b._a){b._a=1;b.textContent="Tap again to remove";return}
-    friends=friends.filter(function(x){return x.id!==sub.id});saveFriends();sub={t:"profile"};render();toast("Friend removed")
-  }
+  var b=e.target.closest("[data-ac]");if(!b)return;var a=b.dataset.ac;
+  if(a==="in"||a==="up")authForm(a);
+  else if(a==="out")logOut();
+  else if(a==="find")findPeople();
+  else if(a.indexOf("see:")===0)seePerson(a.slice(4));
+  else if(a==="add"){friends.push(sub.f);saveFriends();render();toast("Added "+sub.f.name)}
+  else if(a==="remove"){friends=friends.filter(function(x){return x.id!==sub.id});saveFriends();render();toast("Friend removed")}
 });
 
 openDB().then(all).then(async function(a){songs=a.sort(function(x,y){return x.title.localeCompare(y.title)});applyStats();applyFavs();await restoreLyrDir();
@@ -2228,7 +2360,8 @@ openDB().then(all).then(async function(a){songs=a.sort(function(x,y){return x.ti
   render();
   if(dead)toast(dead+" song"+(dead===1?"":"s")+" need re-adding (iPhone storage)");
   if(lyrDir)scanLyrFolder(true);
-  setTimeout(restoreSession,300)});
+  setTimeout(restoreSession,300);
+  if(FIREBASE_CONFIG)loadFB().then(function(){if(loggedIn())publish()}).catch(function(e){console.warn("accounts",e)})});
 /* ===== Lumen: Download tab (Google Drive) =====
    */
 var DR_FOLDER="1PQ_Cx5iTKxKp1B_ldcdI2YcRPlcjZO6E";
