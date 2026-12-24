@@ -3045,13 +3045,15 @@ function share(){
   ]).then(function(r){
     var d={t:r[0],a:r[1],p:r[2]},k=fbUser.uid+JSON.stringify(d);
     if(k!==sent)return FB.F.setDoc(ref(fbUser.uid),d).then(function(){sent=k})
-  }).catch(function(e){console.warn("art",e)}).then(function(){working=false})
+  }).catch(function(e){console.warn("art",e);if(/permission-denied/.test(e.code))toast("Artwork upload blocked: publish the new rules")}).then(function(){working=false})
 }
 var _pub=publish;
 publish=function(){share();return _pub()};
 setInterval(share,120000);setTimeout(share,8000);
 var _see=seePerson;
 seePerson=function(id){delete cache[id];_see(id)};
+var _openP=openProfile;
+openProfile=function(){_openP();share()};
 var _render=render;
 render=function(){
   _render();
@@ -3059,7 +3061,7 @@ render=function(){
   var id=sub.id,d=cache[id];
   if(d===undefined&&FB&&loggedIn()){
     cache[id]=null;
-    FB.F.getDoc(ref(id)).then(function(x){cache[id]=x.exists()?x.data():{};render()}).catch(function(e){console.warn("art",e)})
+    FB.F.getDoc(ref(id)).then(function(x){cache[id]=x.exists()?x.data():{};render()}).catch(function(e){console.warn("art",e);if(/permission-denied/.test(e.code))toast("Artwork blocked: publish the new rules")})
   }
   function find(list,n){var x=(list||[]).filter(function(i){return i&&i.n===n})[0];return x&&/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(x.u)?x.u:null}
   $("list").querySelectorAll(".hsec").forEach(function(sec){
@@ -3069,6 +3071,7 @@ render=function(){
       var f=sub.f,name=kind==="a"?f.artists[i]:kind==="p"?(f.pls[i]||[])[0]:(f.tracks[i]||[])[0];
       if(!name)return;
       var k=kind==="t"?tkey(f.tracks[i][0],f.tracks[i][1]):name.slice(0,kind==="p"?40:80),u=find((d||{})[kind],k);
+      if(!u&&kind!=="p"){var mine=songs.filter(function(s){return s.art&&(kind==="a"?s.artist===name:songKey(s)===songKey({title:f.tracks[i][0],artist:f.tracks[i][1]}))})[0];if(mine)u=artUrl(mine)}
       r.querySelector(".meta").insertAdjacentHTML("beforebegin",'<div class="art" style="'+(kind==="a"?"border-radius:50%;":"")+'background:'+(u?"center/cover url("+u+")":color(name))+'">'+(u?"":esc(name.charAt(0).toUpperCase()))+'</div>')
     })
   })
